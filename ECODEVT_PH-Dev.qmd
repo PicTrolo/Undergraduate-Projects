@@ -1,0 +1,1823 @@
+---
+title: "ECODEVT_R"
+author: "Group 5"
+format: 
+  html:
+    toc: true
+    theme: united
+    embed-resources: true
+knitr:
+  opts_chunk: 
+    warning: false
+    message: false
+editor: visual
+---
+
+# ECODEVT: Data Exploration
+
+## Set-up
+
+```{r}
+# Install and load the Packages
+if(!("readxl" %in% installed.packages()[,"Package"])) install.packages("readxl")
+if(!("dplyr" %in% installed.packages()[,"Package"])) install.packages("dplyr")
+if(!("psych" %in% installed.packages()[,"Package"])) install.packages("psych")
+if(!("epiDisplay" %in% installed.packages()[,"Package"])) install.packages("epiDisplay")
+if(!("tidyverse" %in% installed.packages()[,"Package"])) install.packages("tidyverse")
+if(!("broom" %in% installed.packages()[,"Package"])) install.packages("broom")
+if(!("glmnet" %in% installed.packages()[,"Package"])) install.packages("glmnet")
+if(!("car" %in% installed.packages()[,"Package"])) install.packages("car")
+if(!("ggplot2" %in% installed.packages()[,"Package"])) install.packages("ggplot2")
+if(!("reshape2" %in% installed.packages()[,"Package"])) install.packages("reshape2")
+if(!("corrplot" %in% installed.packages()[,"Package"])) install.packages("corrplot")
+if(!("gridExtra" %in% installed.packages()[,"Package"])) install.packages("gridExtra")
+if(!("e1071" %in% installed.packages()[,"Package"])) install.packages("e1071")
+if(!("nortest" %in% installed.packages()[,"Package"])) install.packages("nortest")
+if(!("sandwich" %in% installed.packages()[,"Package"])) install.packages("sandwich")
+if(!("lmtest" %in% installed.packages()[,"Package"])) install.packages("lmtest")
+if(!("reshape2" %in% installed.packages()[,"Package"])) install.packages("reshape2")
+if(!("pROC" %in% installed.packages()[,"Package"])) install.packages("pROC")
+if(!("car" %in% installed.packages()[,"Package"])) install.packages("car")
+
+
+library(readxl)
+library(dplyr)
+library(psych)
+library(epiDisplay)
+library(tidyverse)
+library(broom)
+library(glmnet)
+library(car)
+library(ggplot2)
+library(reshape2)
+library(corrplot)
+library(gridExtra)
+library(e1071)
+library(nortest)
+library(sandwich)
+library(lmtest)
+library(reshape2)
+library(pROC)
+library(car)
+```
+
+```{r}
+# Path to the Excel file
+file.path <- "/Users/carlosconda/School Work/YEAR2_3rd_sem/ECODEVT_R/ecodevt v26 database Barangay Pilar.xlsx"
+
+# Read "Sheet 2"
+sheet.data <- read_excel(file.path, sheet = "Sheet3")
+```
+
+```{r}
+# Filter the dataset to include only rows where Age is greater than 18
+# This is to filter those who are not yet able to participate in the labor force
+data.filter <- sheet.data %>% filter(Age >= 18)
+```
+
+## I. Descriptive Statistics
+
+### 1.0 Employment Status
+
+#### 1.1 Frequency Table
+
+```{r}
+# New column with Employment Stat based on the `Employment Dummy` column
+data.filter <- data.filter %>%
+  mutate(`Employment Stat` = case_when(
+    `Employment Dummy` == 0 ~ "Unemployed",
+    `Employment Dummy` == 1 ~ "Employed",
+    `Employment Dummy` == 2 ~ "Self-Employed",
+    TRUE ~ "Unknown"
+  ))
+
+# Convert `Employment Stat` to a factor with specified levels
+data.filter <- data.filter %>%
+  mutate(`Employment Stat` = as.factor(`Employment Stat`))
+
+# Create a frequency chart for `Employment Stat`
+`Employment Status` <- data.filter$`Employment Stat`
+
+# Generate the frequency chart
+epiDisplay::tab1(`Employment Status`, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### 1.2 Histogram: Employment
+
+```{r}
+# Convert `Employment Dummy` values according to the specified logic
+data.filter <- data.filter %>%
+  mutate(`Employment Dummy` = case_when(
+    `Employment Dummy` == 1 ~ 1,
+    `Employment Dummy` == 2 ~ 1,
+    `Employment Dummy` == 0 ~ 0,
+    TRUE ~ NA_real_  # Handle any unexpected values
+  )
+)
+
+# Create histogram with density plot
+e.histo <- ggplot(data.filter, aes(x = `Employment Dummy`)) +
+  geom_histogram(aes(y = ..count..), binwidth = 1, fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Employment Status', x = 'Employment Dummy', y = 'Frequency') +
+  theme_minimal()
+
+# Print the histogram
+print(e.histo)
+
+# Calculate skewness, kurtosis, and other statistics
+e.summary.stats <- data.filter %>%
+  summarize(
+    skewness = skewness(`Employment Dummy`, na.rm = TRUE)
+  )
+
+# Interpret skewness and kurtosis
+if (e.summary.stats$skewness > 0) {
+  e.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (e.summary.stats$skewness < 0) {
+  e.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  e.skew.direction <- "The distribution is symmetric."
+}
+
+print(e.skew.direction)
+
+# summary stats, but only to double check if histo results are correct as well
+psych::describe(data.filter$`Employment Dummy`)
+```
+
+```{r}
+# Convert categorical variables to factors and create new Employment columns
+data.filter <- data.filter %>%
+  mutate(
+    `Employment` = case_when(
+      `Employment status` == 0 ~ "Unemployed",
+      `Employment status` == 1 ~ "Employed",
+      `Employment status` == 1 ~ "Self-employed",
+      `Employment status` == 0 ~ "Unemployable",
+      `Employment status` == 4 ~ "Unknown",
+      TRUE ~ "Unknown"
+    )
+  )
+```
+
+#### 1.3 Proportion of Employment Status
+
+```{r}
+# Count the number of 0s, 1s, 2s in the 'Employment Dummy' column
+E.count.0 <- sum(data.filter$`Employment Dummy` == 0)
+E.count.1 <- sum(data.filter$`Employment Dummy` == 1)
+E.count.2 <- sum(data.filter$`Employment Dummy` == 2)
+E.count.1n2 <- sum(data.filter$`Employment Dummy` %in% c(1, 2))
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+E.proportion.0 <- E.count.0 / total.observations
+E.proportion.1 <- E.count.1 / total.observations
+E.proportion.2 <- E.count.2 / total.observations
+E.proportion.emp <- E.count.1n2 / total.observations
+
+# Convert proportions to percentages
+E.percent.0 <- round(E.proportion.0 * 100, 2)    
+E.percent.1 <- round(E.proportion.1 * 100, 2)    
+E.percent.2 <- round(E.proportion.2 * 100, 2)    
+E.percent.emp <- round(E.proportion.emp * 100, 2)  
+
+
+# Print the proportion
+cat("Unemployed:", E.percent.0, "%\n")
+cat("Employed:", E.percent.1, "%\n")
+cat("Self-Employed:", E.percent.2, "%\n")
+cat("\n")
+cat("Total Employed:", E.percent.emp,"%\n")
+cat("Total Unemployed:", E.percent.0,"%\n")
+```
+
+#### **1.4 Bar Chart: Employment**
+
+```{r}
+# Filter out non-finite values if necessary and handle unexpected values
+data.filter <- data.filter %>%
+  filter(!is.na(`Employment status`) & `Employment status` %in% c('Unemployed', 'Unemployable', 'Self-employed', 'Employed'))
+
+# Calculate the count of each employment status
+employment.counts <- data.filter %>%
+  count(`Employment status`)
+
+# Create bar plot for the Employment status distribution
+employment.plot <- ggplot(employment.counts, aes(x = `Employment status`, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Employment Status', x = 'Employment Status', y = 'Frequency') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the bar plot
+print(employment.plot)
+
+# Calculate skewness and other statistics for the counts
+e.summary.stats <- employment.counts %>%
+  summarize(
+    skewness = e1071::skewness(n)
+  )
+
+# Interpret skewness
+if (e.summary.stats$skewness > 0) {
+  e.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (e.summary.stats$skewness < 0) {
+  e.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  e.skew.direction <- "The distribution is symmetric."
+}
+
+print(e.skew.direction)
+
+# Convert 'Employment status' to numeric for describing
+data.filter$`Employment status (Numeric)` <- as.numeric(as.factor(data.filter$`Employment status`))
+
+# Describe the numeric representation
+employment.description <- psych::describe(data.filter$`Employment status (Numeric)`)
+print(employment.description)
+```
+
+### 2.0 Income Level
+
+#### 2.1 Frequency Table
+
+```{r}
+# Create a new column with income levels based on the `Income Dummy` column
+data.filter <- data.filter %>%
+  mutate(`Income Level` = case_when(
+    `Income Dummy` == 0 ~ "No Income",
+    `Income Dummy` == -1 ~ "Below Min.",
+    `Income Dummy` == 1 ~ "Minimum",
+    `Income Dummy` == 2 ~ "Above Min.",
+    TRUE ~ "Unknown"
+  ))
+
+# Convert `Income Level` to a factor with specified levels
+data.filter <- data.filter %>%
+  mutate(`Income Level` = factor(`Income Level`, levels = c(
+    "No Income",
+    "Below Min.",
+    "Minimum",
+    "Above Min."
+  )))
+
+# Create a frequency chart for `Income Level`
+Income <- data.filter$`Income Level`
+
+# Generate the frequency chart
+epiDisplay::tab1(Income, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### 2.2 Histogram: Income
+
+```{r}
+# Filter out non-finite values
+data.filtered <- data.filter %>%
+  filter(is.finite(`Income Dummy`))
+
+# Create histogram (frequency)
+i.histo <- ggplot(data.filter, aes(x = `Income Dummy`)) +
+  geom_histogram(aes(y = ..count..), binwidth = 1, fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Income Status', x = 'Income Dummy', y = 'Frequency') +
+  theme_minimal()
+
+# Print the histogram
+print(i.histo)
+
+# Calculate skewness, kurtosis, and other statistics
+i.summary.stats <- data.filter %>%
+  summarize(
+    skewness = skewness(`Income Dummy`, na.rm = TRUE)
+  )
+
+# Interpret skewness and kurtosis
+if (i.summary.stats$skewness > 0) {
+  i.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (i.summary.stats$skewness < 0) {
+  i.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  i.skew.direction <- "The distribution is symmetric."
+}
+
+print(i.skew.direction)
+
+psych::describe(data.filter$`Income Dummy`)
+```
+
+#### 2.3 Proportion of Income
+
+```{r}
+# Count the number of 0s, 1s, 2s in the 'Employment Dummy' column
+I.count.0 <- sum(data.filter$`Income Dummy` == 0, na.rm = TRUE)
+I.count.m1 <- sum(data.filter$`Income Dummy` == -1, na.rm = TRUE )
+I.count.1 <- sum(data.filter$`Income Dummy` == 1, na.rm = TRUE)
+I.count.2 <- sum(data.filter$`Income Dummy` == 2, na.rm = TRUE)
+I.count.1n3 <- sum(data.filter$`Income Dummy` %in% c(-1, 1:3), na.rm = TRUE)
+
+# Count missing values in `Income Dummy` column
+I.missing.count <- sum(is.na(data.filter$`Income Dummy`))
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+I.proportion.0 <- I.count.0 / total.observations
+I.proportion.m1 <- I.count.m1 / total.observations
+I.proportion.1 <- I.count.1 / total.observations
+I.proportion.2 <- I.count.2 / total.observations
+I.proportion.emp <- I.count.1n3 / total.observations
+I.proportion.mis <- I.missing.count / total.observations
+
+
+
+# Convert proportions to percentages
+I.percent.0 <- round(I.proportion.0 * 100, 2)  
+I.percent.m1 <- round(I.proportion.m1 * 100, 2)    
+I.percent.1 <- round(I.proportion.1 * 100, 2)    
+I.percent.2 <- round(I.proportion.2 * 100, 2)    
+I.percent.emp <- round(I.proportion.emp * 100, 2) 
+I.percent.mis <- round(I.proportion.mis * 100, 2)
+
+# Print the proportion
+cat("No Income:", I.percent.0, "%\n")
+cat("Below Minimum Wage:", I.percent.m1, "%\n")
+cat("Minimum Wage:", I.percent.1, "%\n")
+cat("Above Minimum Wage:", I.percent.2, "%\n")
+cat("\n")
+cat("Total No Income:", I.percent.0,"%\n")
+cat("Total Receiving Income:", I.percent.emp,"%\n")
+cat("Missing Values:", I.percent.mis, "%\n")
+```
+
+#### 2.4 Bar Chart: Income
+
+```{r}
+# Filter out non-finite values if necessary and handle unexpected values
+data.filtered <- data.filter %>%
+  filter(!is.na(`Income level`) & `Income level` %in% c('No Income', 'Below minimum wage', 'Minimum wage (P12,240.00/mo or P610/day)', 'Above minimum wage'))
+
+# Set the factor levels in the desired order
+data.filtered$`Income level` <- factor(data.filtered$`Income level`, levels = c('Above minimum wage', 'Minimum wage (P12,240.00/mo or P610/day)', 'Below minimum wage', 'No Income'))
+
+# Calculate the count of each income level
+income.counts <- data.filtered %>%
+  count(`Income level`)
+
+# Create bar plot for the Income level distribution
+income.plot <- ggplot(income.counts, aes(x = `Income level`, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Income Level', x = 'Income Level', y = 'Frequency') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 25, hjust = 1))
+
+# Print the bar plot
+print(income.plot)
+
+# Calculate skewness and other statistics for the counts
+i.summary.stats <- income.counts %>%
+  summarize(
+    skewness = e1071::skewness(n)
+  )
+
+# Interpret skewness
+if (i.summary.stats$skewness > 0) {
+  i.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (i.summary.stats$skewness < 0) {
+  i.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  i.skew.direction <- "The distribution is symmetric."
+}
+
+print(i.skew.direction)
+
+# Convert 'Income level' to numeric for describing
+data.filtered$`Income level (Numeric)` <- as.numeric(as.factor(data.filtered$`Income level`))
+
+# Describe the numeric representation
+income.description <- psych::describe(data.filtered$`Income level (Numeric)`)
+print(income.description)
+```
+
+### 3.0 Mobility Status
+
+#### 3.1 Frequency Table
+
+```{r}
+# Create a new column with mobility levels based on the `Mobility Dummy` column
+data.filter <- data.filter %>%
+  mutate(`Mobility Level` = case_when(
+    `Mobility Dummy` == 0 ~ "Not Affected",
+    `Mobility Dummy` == 1 ~ "Affected",
+    TRUE ~ "Unknown"
+  ))
+
+# Convert `Mobility Level` to a factor with specified levels
+data.filter <- data.filter %>%
+  mutate(`Mobility Level` = factor(`Mobility Level`, levels = c(
+    "Not Affected",
+    "Affected"
+  )))
+
+# Create a frequency chart for `Mobility Level`
+`Mobility Status` <- data.filter$`Mobility Level`
+
+# Generate the frequency chart
+epiDisplay::tab1(`Mobility Status`, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### 3.2 Histogram: Mobility
+
+```{r}
+# Create histogram
+m.histo <- ggplot(data.filter, aes(x = `Mobility Dummy`)) +
+  geom_histogram(aes(y = ..count..), binwidth = 1, fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Mobility Status', x = 'Mobility Dummy', y = 'Frequency') +
+  theme_minimal()
+
+# Print the histogram
+print(m.histo)
+
+# Calculate skewness, kurtosis, and other statistics
+m.summary.stats <- data.filter %>%
+  summarize(
+    skewness = skewness(`Mobility Dummy`, na.rm = TRUE)
+  )
+
+# Interpret skewness and kurtosis
+if (m.summary.stats$skewness > 0) {
+  m.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (m.summary.stats$skewness < 0) {
+  m.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  m.skew.direction <- "The distribution is symmetric."
+}
+
+print(m.skew.direction)
+
+# summary stats, but only to double check if histo results are correct as well
+psych::describe(data.filter$`Mobility Dummy`)
+```
+
+#### 3.3 Proportion of Mobility Status
+
+```{r}
+# Count the number of 0s, 1s, 2s in the 'Employment Dummy' column
+M.count.0 <- sum(data.filter$`Mobility Dummy` == 0)
+M.count.1 <- sum(data.filter$`Mobility Dummy` == 1)
+
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+M.proportion.0 <- M.count.0 / total.observations
+M.proportion.1 <- M.count.1 / total.observations
+
+
+# Convert proportions to percentages
+M.percent.0 <- round(M.proportion.0 * 100, 2)    
+M.percent.1 <- round(M.proportion.1 * 100, 2)    
+
+
+# Print the proportion
+cat("Unaffected Mobility:", M.percent.0, "%\n")
+cat("Affected Mobility:", M.percent.1, "%\n")
+```
+
+#### 3.4 Bar Chart: Mobility
+
+```{r}
+# Filter out non-finite values for Mobility Dummy
+data.filtered <- data.filter %>%
+  filter(is.finite(`Mobility Dummy`))
+
+# Map `Mobility Dummy` to descriptive labels
+data.filtered <- data.filtered %>%
+  mutate(`Mobility Label` = case_when(
+    `Mobility Dummy` == 0 ~ "Not Affected",
+    `Mobility Dummy` == 1 ~ "Affected",
+    TRUE ~ "Unknown"
+  ))
+
+# Calculate the count of each mobility dummy label
+mobility_counts <- data.filtered %>%
+  count(`Mobility Label`)
+
+# Create bar plot for the Mobility Dummy distribution
+mobility_plot <- ggplot(mobility_counts, aes(x = `Mobility Label`, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Mobility Dummy', x = 'Mobility Dummy', y = 'Frequency') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the bar plot
+print(mobility_plot)
+
+# Calculate skewness and other statistics for the counts
+mob.summary.stats <- mobility_counts %>%
+  summarize(
+    skewness = e1071::skewness(n)
+  )
+
+# Interpret skewness
+if (mob.summary.stats$skewness > 0) {
+  mob.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (mob.summary.stats$skewness < 0) {
+  mob.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  mob.skew.direction <- "The distribution is symmetric."
+}
+
+print(mob.skew.direction)
+
+# Describe Mobility Dummy
+mobility_dummy_desc <- psych::describe(data.filtered$`Mobility Dummy`)
+print(mobility_dummy_desc)
+
+```
+
+### 4.0 Independence Status
+
+#### 4.1 Frequency Table
+
+```{r}
+# Create a new column with independence levels based on the `Independence Dummy` column
+data.filter <- data.filter %>%
+  mutate(`Independence Level` = case_when(
+    `Independence Dummy` == 0 ~ "Not Affected",
+    `Independence Dummy` == 1 ~ "Affected",
+    TRUE ~ "Unknown"
+  ))
+
+# Convert `Independence Level` to a factor with specified levels
+data.filter <- data.filter %>%
+  mutate(`Independence Level` = factor(`Independence Level`, levels = c(
+    "Not Affected",
+    "Affected"
+  )))
+
+# Create a frequency chart for `Independence Level`
+`Independence Status` <- data.filter$`Independence Level`
+
+# Generate the frequency chart
+epiDisplay::tab1(`Independence Status`, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### 4.2 Histogram: Independence
+
+```{r}
+# Create histogram
+ind.histo <- ggplot(data.filtered, aes(x = `Independence Dummy`)) +
+  geom_histogram(aes(y = ..count..), binwidth = 1, fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Independence Status', x = 'Independence Dummy', y = 'Frequency') +
+  theme_minimal()
+
+# Print the histogram
+print(ind.histo)
+
+# Calculate skewness, kurtosis, and other statistics
+ind.summary.stats <- data.filtered %>%
+  summarize(
+    skewness = skewness(`Independence Dummy`, na.rm = TRUE)
+  )
+
+# Interpret skewness and kurtosis
+if (ind.summary.stats$skewness > 0) {
+  ind.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (ind.summary.stats$skewness < 0) {
+  ind.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  ind.skew.direction <- "The distribution is symmetric."
+}
+
+print(ind.skew.direction)
+
+psych::describe(data.filter$`Independence Dummy`)
+```
+
+#### 4.3 Proportion of Independence Status
+
+```{r}
+# Count the number of 0s, 1s, 2s in the 'Employment Dummy' column
+D.count.0 <- sum(data.filter$`Independence Dummy` == 0)
+D.count.1 <- sum(data.filter$`Independence Dummy` == 1)
+
+# Count missing values in `Income Dummy` column
+T.missing.count <- sum(is.na(data.filter$`Independence Dummy`))
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+D.proportion.0 <- D.count.0 / total.observations
+D.proportion.1 <- D.count.1 / total.observations
+
+
+# Convert proportions to percentages
+D.percent.0 <- round(D.proportion.0 * 100, 2)    
+D.percent.1 <- round(D.proportion.1 * 100, 2)    
+
+
+# Print the proportion
+cat("Unaffected Mobility:", D.percent.0, "%\n")
+cat("Affected Mobility:", D.percent.1, "%\n")
+```
+
+#### 4.4 Bar Chart: Independence
+
+```{r}
+# Map `Independence Dummy` to descriptive labels for the plot
+data.filtered <- data.filtered %>%
+  mutate(`Independence Dummy Label` = case_when(
+    `Independence Dummy` == 0 ~ "Not Affected",
+    `Independence Dummy` == 1 ~ "Affected",
+    TRUE ~ "Unknown"
+  ))
+
+# Calculate the count of each independence dummy
+independence_counts <- data.filtered %>%
+  count(`Independence Dummy Label`)
+
+# Create bar plot for the Independence Dummy distribution
+independence_plot <- ggplot(independence_counts, aes(x = `Independence Dummy Label`, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Independence Dummy', x = 'Independence Dummy', y = 'Frequency') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the bar plot
+print(independence_plot)
+
+# Calculate skewness and other statistics for the counts
+ind.summary.stats <- independence_counts %>%
+  summarize(
+    skewness = e1071::skewness(n)
+  )
+
+# Interpret skewness
+if (ind.summary.stats$skewness > 0) {
+  ind.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (ind.summary.stats$skewness < 0) {
+  ind.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  ind.skew.direction <- "The distribution is symmetric."
+}
+
+print(ind.skew.direction)
+
+# Describe Independence Dummy
+independence_dummy_desc <- psych::describe(data.filtered$`Independence Dummy`)
+print(independence_dummy_desc)
+```
+
+### 5.0 Transportation
+
+#### 5.1 Frequency Table
+
+```{r}
+# New column with Transport Rate based on the `Transportation Dummy` column
+data.filter <- data.filter %>%
+  mutate(`Transport Rate` = case_when(
+    `Transportation Dummy` == 0 ~ "Difficult",
+    `Transportation Dummy` == 1 ~ "Easy",
+    TRUE ~ "Unknown"
+  ))
+
+# Convert `Transport Rate` to a factor with specified levels
+data.filter <- data.filter %>%
+  mutate(`Transport Rate` = as.factor(`Transport Rate`))
+
+# Create a frequency chart for `Transport Rate`
+`Transportation Rating` <- data.filter$`Transport Rate`
+
+# Generate the frequency chart
+epiDisplay::tab1(`Transportation Rating`, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### 5.2 Histogram: Transportation
+
+```{r}
+# Filter out non-finite values
+data.filtered <- data.filter %>%
+  filter(is.finite(`Transportation Dummy`))
+
+# Create histogram with frequency plot
+t.histo <- ggplot(data.filtered, aes(x = `Transportation Dummy`)) +
+  geom_histogram(aes(y = ..count..), binwidth = 1, fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Transportation Dummy', x = 'Transportation Dummy', y = 'Frequency') +
+  theme_minimal()
+
+# Print the histogram
+print(t.histo)
+
+# Calculate skewness, kurtosis, and other statistics
+t.summary.stats <- data.filtered %>%
+  summarize(
+    skewness = skewness(`Transportation Dummy`, na.rm = TRUE),
+  )
+
+# Interpret skewness and kurtosis
+if (t.summary.stats$skewness > 0) {
+  t.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (t.summary.stats$skewness < 0) {
+  t.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  t.skew.direction <- "The distribution is symmetric."
+}
+
+print(t.skew.direction)
+
+# Describe Transportation Dummy
+transportation_dummy_desc <- psych::describe(data.filter$`Transportation Dummy`)
+print(transportation_dummy_desc)
+```
+
+#### 5.3 Proportion of Rating on Transportation
+
+```{r}
+# Count the number of 0s, 1s, 2s in the 'Employment Dummy' column
+T.count.0 <- sum(data.filter$`Transportation Dummy` == 0, na.rm = TRUE)
+T.count.1 <- sum(data.filter$`Transportation Dummy` == 1, na.rm = TRUE)
+
+# Count missing values in `Income Dummy` column
+T.missing.count <- sum(is.na(data.filter$`Transportation Dummy`))
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+T.proportion.0 <- T.count.0 / total.observations
+T.proportion.1 <- T.count.1 / total.observations
+T.proportion.mis <- T.missing.count / total.observations
+
+
+# Convert proportions to percentages
+T.percent.0 <- round(T.proportion.0 * 100, 2)    
+T.percent.1 <- round(T.proportion.1 * 100, 2)
+T.percent.mis <- round(T.proportion.mis * 100, 2)
+
+
+# Print the proportion
+cat("Transportation (Inaccessible):", T.percent.0, "%\n")
+cat("Transportation (Accessible):", T.percent.1, "%\n")
+cat("Missing Values:", T.percent.mis, "%\n")
+```
+
+#### 5.4 Bar Chart: Transportation
+
+```{r}
+# Filter out non-finite values for Transportation Dummy
+data.filtered <- data.filter %>%
+  filter(is.finite(`Transportation Dummy`))
+
+# Map `Transportation Dummy` to descriptive labels
+data.filtered <- data.filtered %>%
+  mutate(`Transportation Dummy Label` = case_when(
+    `Transportation Dummy` == 0 ~ "Inaccessible",
+    `Transportation Dummy` == 1 ~ "Accessible",
+    TRUE ~ "Unknown"
+  ))
+
+# Calculate the count of each transportation dummy label
+transportation_counts <- data.filtered %>%
+  count(`Transportation Dummy Label`)
+
+# Create bar plot for the Transportation Dummy distribution
+transportation_plot <- ggplot(transportation_counts, aes(x = `Transportation Dummy Label`, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Transportation Dummy', x = 'Transportation Dummy', y = 'Frequency') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the bar plot
+print(transportation_plot)
+
+# Calculate skewness and other statistics for the counts
+trans.summary.stats <- transportation_counts %>%
+  summarize(
+    skewness = e1071::skewness(n)
+  )
+
+# Interpret skewness
+if (trans.summary.stats$skewness > 0) {
+  trans.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (trans.summary.stats$skewness < 0) {
+  trans.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  trans.skew.direction <- "The distribution is symmetric."
+}
+
+print(trans.skew.direction)
+
+# Describe Transportation Dummy
+transportation_dummy_desc <- psych::describe(data.filtered$`Transportation Dummy`)
+print(transportation_dummy_desc)
+```
+
+### 6.0 Education Attainment
+
+#### 6.1 Frequency Table
+
+```{r}
+# New column with educational levels based on the `Education Dummy` column
+data.filter <- data.filter %>%
+  mutate(`Education Level` = case_when(
+    `Education Dummy` == 0 ~ "No Education",
+    `Education Dummy` == 1 ~ "Pre-K",
+    `Education Dummy` == 2 ~ "Elementary",
+    `Education Dummy` == 3 ~ "JHS",
+    `Education Dummy` == 4 ~ "SHS",
+    `Education Dummy` == 5 ~ "Undergrad",
+    `Education Dummy` == 6 ~ "PhD",
+    `Education Dummy` == 7 ~ "SPED",
+    `Education Dummy` == 8 ~ "Vocational",
+    TRUE ~ "Unknown"
+  ))
+
+# Convert `Education Level` to a factor with specified levels
+data.filter <- data.filter %>%
+  mutate(`Education Level` = factor(`Education Level`, levels = c(
+    "No Education",
+    "Pre-K",
+    "Elementary",
+    "JHS",
+    "SHS",
+    "Undergrad",
+    "PhD",
+    "SPED",
+    "Vocational"
+  )))
+
+# Create a frequency chart for `Education Level`
+`Highest Education Attained` <- data.filter$`Education Level`
+
+# Adjust plot margins
+par(mar = c(5, 4, 4, 2) + 0.1)
+
+# Generate the frequency chart
+epiDisplay::tab1(`Highest Education Attained`, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### 6.2 Histogram: Education
+
+```{r}
+# Filter out non-finite values
+data.filtered <- data.filter %>%
+  filter(is.finite(`Education Dummy`))
+
+# Create histogram with frequency plot
+educ.histo <- ggplot(data.filtered, aes(x = `Education Dummy`)) +
+  geom_histogram(aes(y = ..count..), binwidth = 0.5, fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Education', x = 'Education Dummy', y = 'Frequency') +
+  theme_minimal()
+
+# Print the histogram
+print(educ.histo)
+
+# Calculate summary statistics for 'Education'
+educ.summary.stats <- data.filtered %>%
+  summarize(
+    skewness = skewness(`Education Dummy`, na.rm = TRUE)
+  )
+
+# Interpret skewness and kurtosis
+if (educ.summary.stats$skewness > 0) {
+  educ.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (educ.summary.stats$skewness < 0) {
+  educ.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  educ.skew.direction <- "The distribution is symmetric."
+}
+
+print(educ.skew.direction)
+
+# Describe Education Dummy
+educ_dummy_desc <- psych::describe(data.filtered$`Education Dummy`)
+print(educ_dummy_desc)
+```
+
+#### 6.3 Proportion of Education
+
+```{r}
+# Count the number of 0s, 1s, 2s, ... , 8 in the 'Education Dummy' column
+Ed.count.0 <- sum(data.filter$`Education Dummy` == 0, na.rm = TRUE)
+Ed.count.1 <- sum(data.filter$`Education Dummy` == 1, na.rm = TRUE)
+Ed.count.2 <- sum(data.filter$`Education Dummy` == 2, na.rm = TRUE)
+Ed.count.3 <- sum(data.filter$`Education Dummy` == 3, na.rm = TRUE)
+Ed.count.4 <- sum(data.filter$`Education Dummy` == 4, na.rm = TRUE)
+Ed.count.5 <- sum(data.filter$`Education Dummy` == 5, na.rm = TRUE)
+Ed.count.6 <- sum(data.filter$`Education Dummy` == 6, na.rm = TRUE)
+Ed.count.7 <- sum(data.filter$`Education Dummy` == 7, na.rm = TRUE)
+Ed.count.8 <- sum(data.filter$`Education Dummy` == 8, na.rm = TRUE)
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+Ed.proportion.0 <- Ed.count.0 / total.observations
+Ed.proportion.1 <- Ed.count.1 / total.observations
+Ed.proportion.2 <- Ed.count.2 / total.observations
+Ed.proportion.3 <- Ed.count.3 / total.observations
+Ed.proportion.4 <- Ed.count.4 / total.observations
+Ed.proportion.5 <- Ed.count.5 / total.observations
+Ed.proportion.6 <- Ed.count.6 / total.observations
+Ed.proportion.7 <- Ed.count.7 / total.observations
+Ed.proportion.8 <- Ed.count.8 / total.observations
+
+# Convert proportions to percentages
+Ed.percent.0 <- round(Ed.proportion.0 * 100, 2)    
+Ed.percent.1 <- round(Ed.proportion.1 * 100, 2)
+Ed.percent.2 <- round(Ed.proportion.2 * 100, 2)
+Ed.percent.3 <- round(Ed.proportion.3 * 100, 2)
+Ed.percent.4 <- round(Ed.proportion.4 * 100, 2)
+Ed.percent.5 <- round(Ed.proportion.5 * 100, 2)
+Ed.percent.6 <- round(Ed.proportion.6 * 100, 2)
+Ed.percent.7 <- round(Ed.proportion.7 * 100, 2)
+Ed.percent.8 <- round(Ed.proportion.8 * 100, 2)
+
+
+# Print the proportion
+cat("No Education:", Ed.percent.0, "%\n")
+cat("Pre-K:", Ed.percent.1, "%\n")
+cat("Elementary:", Ed.percent.2, "%\n")
+cat("JHS:", Ed.percent.3, "%\n")
+cat("SHS:", Ed.percent.4, "%\n")
+cat("College:", Ed.percent.5, "%\n")
+cat("PhD:", Ed.percent.6, "%\n")
+cat("SPED:", Ed.percent.7, "%\n")
+cat("Vocational:", Ed.percent.8, "%\n")
+```
+
+#### 6.4 Bar Chart: Education
+
+```{r}
+# Filter out non-finite values
+data.filtered <- data.filter %>%
+  filter(!is.na(`Education Level`))
+
+# Calculate the count of each education level
+education.counts <- data.filtered %>%
+  count(`Education Level`)
+
+# Create bar plot for the Education Level distribution
+education.plot <- ggplot(education.counts, aes(x = `Education Level`, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Highest Educational Level', x = 'Highest Educational Level', y = 'Frequency') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the bar plot
+print(education.plot)
+
+# Calculate skewness and other statistics for the counts
+educ.summary.stats <- education.counts %>%
+  summarize(
+    skewness = e1071::skewness(n)
+  )
+
+# Interpret skewness
+if (educ.summary.stats$skewness > 0) {
+  educ.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (educ.summary.stats$skewness < 0) {
+  educ.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  educ.skew.direction <- "The distribution is symmetric."
+}
+
+print(educ.skew.direction)
+
+# Convert 'Education Level' to numeric for describing
+data.filtered$`Education Level (Numeric)` <- as.numeric(as.factor(data.filtered$`Education Level`))
+
+# Describe the numeric representation
+education.description <- psych::describe(data.filtered$`Education Level (Numeric)`)
+print(education.description)
+```
+
+### 7.0 Gender
+
+#### 7.1 Frequency Table
+
+```{r}
+# Convert `Gender` to a factor
+data.filter <- data.filter %>%
+  mutate(`Gender` = as.factor(`Gender`))
+
+# Create a frequency chart for `Gender`
+Gender <- data.filter$`Gender`
+
+# Generate the frequency chart
+epiDisplay::tab1(Gender, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### 7.2 Histogram: Gender
+
+```{r}
+# Filter out non-finite values
+data.filtered <- data.filter %>%
+  filter(is.finite(`Gender Dummy`))
+
+# Create histogram with frequency
+g.histo <- ggplot(data.filtered, aes(x = `Gender Dummy`)) +
+  geom_histogram(aes(y = ..count..), binwidth = 0.5, fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram of Gender', x = 'Gender Dummy', y = 'Frequency') +
+  theme_minimal()
+
+# Print the histogram
+print(g.histo)
+
+# Calculate summary statistics for 'Gender Dummy'
+g.summary.stats <- data.filtered %>%
+  summarize(
+    skewness = skewness(`Gender Dummy`, na.rm = TRUE)
+  )
+
+# Interpret skewness
+if (g.summary.stats$skewness > 0) {
+  g.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (g.summary.stats$skewness < 0) {
+  g.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  g.skew.direction <- "The distribution is symmetric."
+}
+
+print(g.skew.direction)
+
+# Describe Gender Dummy
+psych::describe(data.filtered$`Gender Dummy`)
+```
+
+#### 7.3 Ratio of Gender
+
+```{r}
+# Count the number of 0s, 1s, 2s, ... , 8 in the 'Education Dummy' column
+G.count.0 <- sum(data.filter$`Gender Dummy` == 0, na.rm = TRUE)
+G.count.1 <- sum(data.filter$`Gender Dummy` == 1, na.rm = TRUE)
+G.count.2 <- sum(data.filter$`Gender Dummy` == 2, na.rm = TRUE)
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+G.proportion.0 <- G.count.0 / total.observations
+G.proportion.1 <- G.count.1 / total.observations
+G.proportion.2 <- G.count.2 / total.observations
+
+
+# Convert proportions to percentages
+G.percent.0 <- round(G.proportion.0 * 100, 2)    
+G.percent.1 <- round(G.proportion.1 * 100, 2)
+G.percent.2 <- round(G.proportion.2 * 100, 2)
+
+
+# Print the proportion
+cat("Male:", G.percent.0, "%\n")
+cat("Female:", G.percent.1, "%\n")
+cat("LGBTQ+:", G.percent.2, "%\n")
+```
+
+#### 7.4 Bar Chart: Gender
+
+```{r}
+# Filter out non-finite values if necessary
+data.filtered <- data.filter %>%
+  filter(!is.na(Gender) & Gender %in% c('Male', 'Female', 'LGBTQi+'))
+
+# Calculate the count of each gender
+gender.counts <- data.filtered %>%
+  count(Gender)
+
+# Create bar plot for the Gender distribution
+gender.plot <- ggplot(gender.counts, aes(x = Gender, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram for Gender', x = 'Gender', y = 'Frequency') +
+  theme_minimal()
+
+# Print the bar plot
+print(gender.plot)
+
+# Calculate skewness and other statistics for the counts
+g.summary.stats <- gender.counts %>%
+  summarize(
+    skewness = e1071::skewness(n)
+  )
+
+# Interpret skewness
+if (g.summary.stats$skewness > 0) {
+  g.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (g.summary.stats$skewness < 0) {
+  g.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  g.skew.direction <- "The distribution is symmetric."
+}
+
+print(g.skew.direction)
+
+# Convert 'Gender' to numeric for describing
+data.filtered$`Gender (Numeric)` <- as.numeric(as.factor(data.filtered$Gender))
+
+# Describe the numeric representation
+gender.description <- psych::describe(data.filtered$`Gender (Numeric)`)
+print(gender.description)
+```
+
+### 8.0 Type of Disability
+
+#### 8.1 Frequency Table
+
+```{r}
+# Convert `Type of Disability` to a factor
+data.filter <- data.filter %>%
+  mutate(`Type of Disability` = as.factor(`Type of Disability`))
+
+# Create a frequency chart for `Type of Disability`
+Disabilities <- data.filter$`Type of Disability`
+
+# Generate the frequency chart with
+epiDisplay::tab1(Disabilities, cum.percent = TRUE, graph = TRUE, col = "skyblue")
+```
+
+#### E8.2 Histogram: Disability
+
+```{r}
+# Filter out non-finite values if necessary
+data.filtered <- data.filter %>%
+  filter(!is.na(`Type of Disability`) & `Type of Disability` %in% c('Physical/orthopedic', 'Psychosocial', 'Intellectual', 'Cancer', 'Hearing', 'Visual', 'Speech', 'Learning', 'NA', 'Rare'))
+
+# Calculate the count of each outcome
+disability.counts <- data.filtered %>%
+  count(`Type of Disability`)
+
+# Create bar plot for Multinomial distribution
+disability.plot <- ggplot(disability.counts, aes(x = `Type of Disability`, y = n)) +
+  geom_bar(stat = "identity", fill = 'blue', color = 'black', alpha = 0.7) +
+  labs(title = 'Histogram for Types of Disabilities', x = 'Type of Disability', y = 'Frequency') +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+# Print the bar plot
+print(disability.plot)
+
+# Calculate skewness and other statistics for the counts
+d.summary.stats <- disability.counts %>%
+  summarize(
+    skewness = skewness(n)
+  )
+
+# Interpret skewness
+if (d.summary.stats$skewness > 0) {
+  d.skew.direction <- "The distribution is skewed to the right (positively skewed)."
+} else if (d.summary.stats$skewness < 0) {
+  d.skew.direction <- "The distribution is skewed to the left (negatively skewed)."
+} else {
+  d.skew.direction <- "The distribution is symmetric."
+}
+
+print(d.skew.direction)
+
+# Convert 'Type of Disability' to numeric for describing
+data.filtered$`Type of Disability (Numeric)` <- as.numeric(as.factor(data.filtered$`Type of Disability`))
+
+# Describe the numeric representation
+type.disability.desc <- psych::describe(data.filtered$`Type of Disability (Numeric)`)
+print(type.disability.desc)
+```
+
+#### 8.3 Ratio of Type of Disabilities
+
+```{r}
+# Create a new column with Disability Types based on the `Type of Disability` column
+data.filter <- data.filter %>%
+  mutate(`Disability Type` = case_when(
+    `Type of Disability` == 'Physical/orthopedic' ~ 1,
+    `Type of Disability` == 'Psychosocial' ~ 2,
+    `Type of Disability` == 'Intellectual' ~ 3,
+    `Type of Disability` == 'Cancer' ~ 4,
+    `Type of Disability` == 'Hearing' ~ 5,
+    `Type of Disability` == 'Visual' ~ 6,
+    `Type of Disability` == 'Speech' ~ 7,
+    `Type of Disability` == 'Learning' ~ 8,
+    `Type of Disability` == 'NA' ~ 9,
+    `Type of Disability` == 'Rare' ~ 10,
+    TRUE ~ NA_real_
+  ))
+
+# Count the number of 0s, 1s, 2s, ... , 8 in the 'Disability Dummy' column
+d.count.1 <- sum(data.filter$`Disability Type` == 1, na.rm = TRUE)
+d.count.2 <- sum(data.filter$`Disability Type` == 2, na.rm = TRUE)
+d.count.3 <- sum(data.filter$`Disability Type` == 3, na.rm = TRUE)
+d.count.4 <- sum(data.filter$`Disability Type` == 4, na.rm = TRUE)
+d.count.5 <- sum(data.filter$`Disability Type` == 5, na.rm = TRUE)
+d.count.6 <- sum(data.filter$`Disability Type` == 6, na.rm = TRUE)
+d.count.7 <- sum(data.filter$`Disability Type` == 7, na.rm = TRUE)
+d.count.8 <- sum(data.filter$`Disability Type` == 8, na.rm = TRUE)
+d.count.9 <- sum(data.filter$`Disability Type` == 9, na.rm = TRUE)
+d.count.10 <- sum(data.filter$`Disability Type` == 10, na.rm = TRUE)
+
+# Calculate the total number of observations
+total.observations <- nrow(data.filter)
+
+# Calculate the proportion of 0s, 1s, 2s
+d.proportion.1 <- d.count.1 / total.observations
+d.proportion.2 <- d.count.2 / total.observations
+d.proportion.3 <- d.count.3 / total.observations
+d.proportion.4 <- d.count.4 / total.observations
+d.proportion.5 <- d.count.5 / total.observations
+d.proportion.6 <- d.count.6 / total.observations
+d.proportion.7 <- d.count.7 / total.observations
+d.proportion.8 <- d.count.8 / total.observations
+d.proportion.9 <- d.count.9 / total.observations
+d.proportion.10 <- d.count.10 / total.observations
+
+# Convert proportions to percentages
+d.percent.1 <- round(d.proportion.1 * 100, 2)
+d.percent.2 <- round(d.proportion.2 * 100, 2)
+d.percent.3 <- round(d.proportion.3 * 100, 2)
+d.percent.4 <- round(d.proportion.4 * 100, 2)
+d.percent.5 <- round(d.proportion.5 * 100, 2)
+d.percent.6 <- round(d.proportion.6 * 100, 2)
+d.percent.7 <- round(d.proportion.7 * 100, 2)
+d.percent.8 <- round(d.proportion.8 * 100, 2)
+d.percent.9 <- round(d.proportion.9 * 100, 2) 
+d.percent.10 <- round(d.proportion.10 * 100, 2) 
+
+
+# Print the proportion
+cat("Physical:", d.percent.1, "%\n")
+cat("Psychosocial:", d.percent.2, "%\n")
+cat("Intellectual:", d.percent.3, "%\n")
+cat("Cancer:", d.percent.4, "%\n")
+cat("Hearing:", d.percent.5, "%\n")
+cat("Visual:", d.percent.6, "%\n")
+cat("Speech:", d.percent.7, "%\n")
+cat("Learning:", d.percent.8, "%\n")
+cat("NA:", d.percent.9, "%\n")
+cat("Rare:", d.percent.10, "%\n")
+```
+
+## Descriptive Stats Summary:
+
+### **Employment**
+
+| **FEATURE** |        RATIO        |
+|:-----------:|:-------------------:|
+|  Employed   | `r E.percent.emp` % |
+| Unemployed  |  `r E.percent.0` %  |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p>53 out of the sample are employed</p></li>
+<li><p>69 out of the sample are unemployed</p></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+### **Income**
+
+|  **FEATURE**   |        RATIO        |
+|:--------------:|:-------------------:|
+|  Earns Income  | `r I.percent.emp` % |
+|   No Income    |  `r I.percent.0` %  |
+| Missing Values | `r I.percent.mis` % |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p>72 individuals from the sample do not earn income</p>
+<ul>
+<li><p>Among them, 5 did not disclose their income which explains the 5 missing values.</p>
+<ul>
+<li><p>Still aligns with the statistic that 69 are unemployed</p></li>
+</ul></li>
+</ul></li>
+<li><p>45 individuals from the sample earn income</p>
+<ul>
+<li><p>27 of them receive below minimum wage</p></li>
+<li><p>5 of them receive minimum wage</p></li>
+<li><p>13 of them receive above minimum</p></li>
+</ul></li>
+<li><p>5 of the individuals interviewed did not disclose their income</p>
+<ul>
+<li><p>2 caregivers</p></li>
+<li><p>1 tricycle driver</p></li>
+<li><p>1 vendor</p></li>
+<li><p>1 driver</p></li>
+</ul></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+### **Mobility Status**
+
+|     **FEATURE**     |       RATIO       |
+|:-------------------:|:-----------------:|
+| Unaffected Mobility | `r M.percent.0` % |
+|  Affected Mobility  | `r M.percent.1` % |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p>90 individuals are independent and do not require assistive devices</p></li>
+<li><p>32 individuals need assistance with mobility.</p></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+### **Independence Status**
+
+| **FEATURE** |       RATIO       |
+|:-----------:|:-----------------:|
+| Independent | `r D.percent.0` % |
+|  Dependent  | `r D.percent.1` % |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p>101 individuals are capable of performing activities of daily life.</p></li>
+<li><p>21 individuals exhibit some level of dependency.</p></li>
+</ul>
+<p>Note:</p>
+<p>In this context, independence was defined as...</p>
+<p>Ability to: (at the minimum)</p>
+<ul>
+<li><p>Eat by herself/himself</p></li>
+</ul>
+<ul>
+<li><p>Use the bathroom/toilet by herself/himself</p></li>
+<li><p>Dress herself/himself</p>
+<ul>
+<li><p>Chores were excluded given that some may or may not have caregivers at home or parents who do chores for them.</p></li>
+</ul></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+### **Transportation**
+
+|  **FEATURE**   |        RATIO        |
+|:--------------:|:-------------------:|
+|   Accessible   |  `r T.percent.1` %  |
+|  Inaccessible  |  `r T.percent.0` %  |
+| Missing Values | `r T.percent.mis` % |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p>94 individuals are satisfied with the transportation system and can commute without significant issues.</p></li>
+<li><p>14 of the individuals find the transportation system to be inaccessible.</p></li>
+<li><p>14 individuals did not provide feedback on the transportation system.</p>
+<ul>
+<li><p>reasons for this were also not disclosed</p></li>
+</ul></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+### **Educational Attainment**
+
+| **FEATURE**  |       RATIO        |
+|:------------:|:------------------:|
+| No Education | `r Ed.percent.0` % |
+|    Pre-K     | `r Ed.percent.1` % |
+|  Elementary  | `r Ed.percent.2` % |
+|     JHS      | `r Ed.percent.3` % |
+|     SHS      | `r Ed.percent.4` % |
+|  Undergrad   | `r Ed.percent.5` % |
+|     PhD      | `r Ed.percent.6` % |
+|     SPED     | `r Ed.percent.7` % |
+|  Vocational  | `r Ed.percent.8` % |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p><strong>No Education</strong>: 10.66% (13 out of 122) of the sample had no formal education.</p></li>
+<li><p><strong>Pre-K</strong>: 0.82% (1 out of 122) of the sample only reached or completed Pre-K.</p></li>
+<li><p><strong>Elementary</strong>: 18.85% (23 out of 122) of the sample only reached or completed elementary school.</p></li>
+<li><p><strong>Junior High School (JHS)</strong>: 34.43% (42 out of 122) of the sample only reached or completed junior high school.</p></li>
+<li><p><strong>Senior High School (SHS)</strong>: 4.92% (6 out of 122) of the sample only reached or completed senior high school.</p></li>
+<li><p><strong>Undergraduate</strong>: 22.13% (27 out of 122) of the sample only reached or completed their undergraduate studies in college.</p></li>
+<li><p><strong>PhD</strong>: 0.82% (1 out of 122) of the sample reached or completed a PhD.</p></li>
+<li><p><strong>Special Education (SPED)</strong>: 1.64% (2 out of 122) of the sample only reached or completed special education.</p></li>
+<li><p><strong>Vocational</strong>: 5.74% (7 out of 122) of the sample only reached or completed vocational training.</p></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+### **Gender**
+
+| **FEATURE** |       RATIO       |
+|:-----------:|:-----------------:|
+|    Male     | `r G.percent.0` % |
+|   Female    | `r G.percent.1` % |
+|   LGBTQ+    | `r G.percent.2` % |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p><strong>Male</strong>: 53.28% (65 out of 122) of the sample identified as male.</p></li>
+</ul>
+<ul>
+<li><p><strong>Female</strong>: 45.9% (56 out of 122) of the sample identified as female.</p></li>
+<li><p><strong>LGBTQ+</strong>: 0.82% (1 out of 122) of the sample identified as LGBTQ+.</p></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+### Type of Disability
+
+| **FEATURE**  |       RATIO        |
+|:------------:|:------------------:|
+|   Physical   | `r d.percent.1` %  |
+| Psychosocial | `r d.percent.2` %  |
+| Intellectual | `r d.percent.3` %  |
+|    Cancer    | `r d.percent.4` %  |
+|   Hearing    | `r d.percent.5` %  |
+|    Visual    | `r d.percent.6` %  |
+|    Speech    | `r d.percent.7` %  |
+|   Learning   | `r d.percent.8` %  |
+|      NA      | `r d.percent.9` %  |
+|     Rare     | `r d.percent.10` % |
+
+<table>
+<tbody>
+<tr class="odd">
+<td><ul>
+<li><p><strong>Physical/orthopedic</strong>: 52.46% (64 out of 122) of the sample had physical or orthopedic disabilities.</p></li>
+<li><p><strong>Psychosocial</strong>: 8.2% (10 out of 122) of the sample had psychosocial disabilities.</p></li>
+<li><p><strong>Intellectual</strong>: 10.66% (13 out of 122) of the sample had intellectual disabilities.</p></li>
+<li><p><strong>Cancer</strong>: 4.1% (5 out of 122) of the sample had cancer-related disabilities.</p></li>
+<li><p><strong>Hearing</strong>: 8.2% (10 out of 122) of the sample had hearing disabilities.</p></li>
+<li><p><strong>Visual</strong>: 9.02% (11 out of 122) of the sample had visual disabilities.</p></li>
+<li><p><strong>Speech</strong>: 1.64% (2 out of 122) of the sample had speech disabilities.</p></li>
+<li><p><strong>Learning</strong>: 4.92% (6 out of 122) of the sample had learning disabilities.</p></li>
+<li><p><strong>NA</strong>: 0% (0 out of 122) of the sample did not specify a type of disability.</p></li>
+<li><p><strong>Rare</strong>: 0.82% (1 out of 122) of the sample had rare disabilities.</p></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+## II. Logit Regression
+
+Base/Reference Category: `Rare, Independence (0), Mobility (0)`
+
+-   Interpret relative to base/reference category
+
+```{r}
+# Create column for Income Indicator
+data.filter <- data.filter %>%
+  mutate(
+    `Income Indicator` = case_when(
+      `Income level` == 'No Income' ~ 0,
+      `Income level` == 'Below minimum wage' ~ 1,
+      `Income level` == 'Minimum wage (P12,240.00/mo or P610/day)' ~ 1,
+      `Income level` == 'Above minimum wage' ~ 1,
+      TRUE ~ NA_real_
+    )
+  )
+
+# Convert categorical variables to factors and set reference categories
+data.filter$`Type of Disability` <- relevel(as.factor(data.filter$`Type of Disability`), ref = "Rare")
+data.filter$`Independence Dummy` <- relevel(as.factor(data.filter$`Independence Dummy`), ref = "0")
+data.filter$`Mobility Dummy` <- relevel(as.factor(data.filter$`Mobility Dummy`), ref = "0")
+
+# Fit the logistic regression model
+log.reg <- glm(`Income Indicator` ~ `Type of Disability` + `Independence Dummy` + `Mobility Dummy`, 
+             data = data.filter, family = binomial)
+
+# Compute robust standard errors
+reg.robust <- coeftest(log.reg, vcov = vcovHC(log.reg, type = "HC1"))
+
+# Print the summary with robust standard errors
+print(reg.robust)
+```
+
+```{r}
+# Calculate the deviance residuals
+residuals <- residuals(log.reg, type = "deviance")
+
+# Perform the Durbin-Watson test
+dw_test <- durbinWatsonTest(residuals)
+
+# Print the test results
+print(dw_test)
+```
+
+### Test-Statistics
+
+```{r}
+# Remove rows with missing values in any of the model variables
+data.complete <- data.filter %>%
+  filter(
+    !is.na(`Income Indicator`) & 
+    !is.na(`Type of Disability`) & 
+    !is.na(`Independence Dummy`) & 
+    !is.na(`Mobility Dummy`)
+  )
+
+# Perform Studentized Breusch-Pagan test
+reg.bptest <- bptest(log.reg)
+print(reg.bptest)
+
+# Check VIF
+vif.val <- vif(log.reg, type = "terms")
+
+# Print VIF values
+print(vif.val)
+
+# Calculate predicted probabilities
+data.complete$predicted_probs <- predict(log.reg, type = "response")
+
+# Create a ROC curve
+roc_curve <- roc(data.complete$`Income Indicator`, data.complete$predicted_probs)
+
+# Plot the ROC curve
+plot(roc_curve, main = "ROC Curve for Logistic Regression Model")
+
+# Calculate AUC
+auc_value <- auc(roc_curve)
+cat("AUC: ", auc_value, "\n")
+```
+
+<table>
+<tbody>
+<tr class="odd">
+<td><h4><strong>Test Statistics for the Model:</strong></h4>
+<h4>ROC Curve (Receiver Operating Characteristic):</h4>
+<ul>
+<li><p>The ROC curve rises well above the diagonal (random guessing line), indicating that the model is better than random guessing at distinguishing between the positive and negative classes.</p>
+<ul>
+<li><p>Best Scenario: aligned with the upper left corner of the graph</p></li>
+</ul></li>
+</ul>
+<h4>Studentized Breusch-Pagan Test:</h4>
+<ul>
+<li><p><strong>BP = 27.795, df = 10, p-value = 0.001947</strong></p>
+<ul>
+<li><p><strong>BP (Breusch-Pagan)</strong> test statistic indicates whether there is heteroscedasticity (non-constant variance) in the residuals.</p></li>
+<li><p><strong>p-value &lt; 0.05</strong> indicates that there is evidence of heteroscedasticity in the model residuals.</p>
+<ul>
+<li><p>However, this was addressed using <code>vcovHC</code> or Robust Standard Error</p></li>
+</ul></li>
+</ul></li>
+</ul>
+<h4>GVIF (Generalized Variance Inflation Factor):</h4>
+<ul>
+<li><p><strong>Type of Disability: GVIF^(1/(2*Df)) = 1.005071</strong>: (acceptable)</p>
+<ul>
+<li><p>Indicates minimal multicollinearity for the <code>Type of Disability</code> variable.</p></li>
+</ul></li>
+<li><p><strong>Independence Dummy: GVIF^(1/(2*Df)) = 1.050273</strong>: (acceptable)</p>
+<ul>
+<li><p>Indicates minimal multicollinearity for the <code>Independence Dummy</code> variable.</p></li>
+</ul></li>
+<li><p><strong>Mobility Dummy: GVIF^(1/(2*Df)) = 1.076490</strong>: (acceptable)</p>
+<ul>
+<li><p>Indicates minimal multicollinearity for the <code>Mobility Dummy</code> variable.</p></li>
+</ul></li>
+</ul>
+<h4>AUC (Area Under the Curve):</h4>
+<ul>
+<li><p><strong>AUC = 0.7582583</strong></p>
+<ul>
+<li><p>The AUC value of 0.758 indicates that the model has a good ability to discriminate between the positive and negative classes.</p></li>
+<li><p>An AUC above 0.7 is generally considered acceptable to good.</p>
+<ul>
+<li><p>General Rule of Thumb: 0.7 to 0.8 is considered acceptable</p></li>
+</ul></li>
+</ul></li>
+</ul></td>
+</tr>
+</tbody>
+</table>
+
+## III. Heat Map: Pearson Correlation
+
+```{r}
+# Convert categorical variables to factors and then to numeric for correlation calculation
+data.filter <- data.filter %>%
+  mutate(
+    `Independence Dummy` = as.numeric(as.factor(`Independence Dummy`)),
+    `Mobility Dummy` = as.numeric(as.factor(`Mobility Dummy`)),
+    `Type of Disability` = as.factor(`Type of Disability`)
+  )
+
+# Create binary variables for each level of `Type of Disability`
+data.filter <- data.filter %>%
+  mutate(
+    `Physical/orthopedic` = ifelse(`Type of Disability` == "Physical/orthopedic", 1, 0),
+    `Psychosocial` = ifelse(`Type of Disability` == "Psychosocial", 1, 0),
+    `Intellectual` = ifelse(`Type of Disability` == "Intellectual", 1, 0),
+    `Cancer` = ifelse(`Type of Disability` == "Cancer", 1, 0),
+    `Hearing` = ifelse(`Type of Disability` == "Hearing", 1, 0),
+    `Visual` = ifelse(`Type of Disability` == "Visual", 1, 0),
+    `Speech` = ifelse(`Type of Disability` == "Speech", 1, 0),
+    `Learning` = ifelse(`Type of Disability` == "Learning", 1, 0),
+    `Rare` = ifelse(`Type of Disability` == "Rare", 1, 0)
+  )
+
+# Define the independent variables
+t.independent.vars <- c("Physical/orthopedic",
+                        "Psychosocial",
+                        "Intellectual", 
+                        "Cancer", 
+                        "Hearing", 
+                        "Visual",
+                        "Speech", 
+                        "Learning",
+                        "Rare")
+
+# Combine required columns into a vector
+all_vars <- c(t.independent.vars, "Independence Dummy", "Mobility Dummy")
+
+# Remove missing values
+data.filter.complete <- data.filter %>%
+  dplyr::select(all_of(all_vars)) %>%
+  na.omit()
+
+# Calculate correlation matrix for the selected variables
+correlation_matrix <- cor(data.filter.complete, method = "pearson")
+
+# Display correlation matrix with enhanced design
+corrplot(correlation_matrix, 
+         method = "color",       
+         type = "full",          # Show the full matrix
+         tl.col = "black",       # Text label color
+         tl.srt = 90,            # Text label rotation for better readability
+         tl.cex = 0.8,           # Size of the text label
+         addCoef.col = "black",  # Add correlation coefficients
+         number.cex = 0.5,       # Size of the correlation coefficient text
+         col = colorRampPalette(c("blue", "white", "red"))(200), # Color palette
+         cl.pos = "r",           # Position of color legend
+         cl.length = 11,         # Length of color legend
+         cl.cex = 0.75,          # Size of color legend text
+         mar = c(0.5, 0.5, 0.5, 0.5))    # Margins for the plot
+```
+
+## Request (Charlene)
+
+### Visual Pie Chart (Specific)
+
+```{r}
+# Summarize `Visual Type` vector
+vis.data <- data.filter %>%
+  group_by(`Visual Type`) %>%
+  summarise(Count = n()) %>%
+  mutate(Percentage = round((Count / sum(Count)) * 100, 1))
+
+# Create the pie chart
+pie.chart <- ggplot(vis.data, aes(x = "", y = Count, fill = `Visual Type`)) +
+  geom_bar(stat = "identity", width = 1) +
+  coord_polar("y", start = 0) +
+  scale_fill_manual(values = c(
+    "Cataract" = "#FF9999", 
+    "Different Visual Impairment" = "#66B2FF", 
+    "Low vision" = "#99FF99", 
+    "Night blindness" = "#FFCC99", 
+    "Partially blind" = "#FFD700", 
+    "Totally blind" = "#FF69B4"
+  )) +
+  theme_minimal() +
+  labs(title = "Distribution of Visual Types", fill = "Visual Type") +
+  theme(
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    panel.grid = element_blank(),
+    axis.text.x = element_blank(),
+    plot.title = element_text(size = 14, face = "bold", family = "Times New Roman"),
+    legend.text = element_text(family = "Times New Roman"),
+    legend.title = element_text(family = "Times New Roman")
+  ) +
+  guides(fill = guide_legend(title.position = "top", title.hjust = 0.5))
+
+# Create a table (counts and percentages)
+tbl.data <- vis.data %>%
+  arrange(desc(Count)) %>%
+  mutate(Label = paste0(`Visual Type`, ": ", Count, " (", Percentage, "%)"))
+
+# Display pie chart and table
+tbl.grob <- tableGrob(tbl.data[, c("Label")], rows = NULL, theme = ttheme_minimal(base_family = "Times New Roman"))
+tbl.grob$grobs[[1]]$label <- "Count | Percentage"
+
+# Combine pie chart and table
+combined.plot <- grid.arrange(pie.chart, tbl.grob, ncol = 1, heights = c(2, 1))
+
+# Display the combined plot
+print(combined.plot)
+```
+
+```{r}
+# Map the Education Dummy values to their respective labels
+education_data <- data.filter %>%
+  mutate(`Education Level` = case_when(
+    `Education Dummy` == 0 ~ "No Education",
+    `Education Dummy` == 1 ~ "Pre-K",
+    `Education Dummy` == 2 ~ "Elementary",
+    `Education Dummy` == 3 ~ "JHS",
+    `Education Dummy` == 4 ~ "SHS",
+    `Education Dummy` == 5 ~ "Undergrad",
+    `Education Dummy` == 6 ~ "PhD",
+    `Education Dummy` == 7 ~ "SPED",
+    `Education Dummy` == 8 ~ "Vocational",
+    TRUE ~ "Unknown"
+  ))
+
+# Summarize the Education Level vector
+education_summary <- education_data %>%
+  group_by(`Education Level`) %>%
+  summarise(Count = n()) %>%
+  mutate(Percentage = round((Count / sum(Count)) * 100, 1))
+
+# Create the pie chart
+pie_chart <- ggplot(education_summary, aes(x = "", y = Count, fill = `Education Level`)) +
+  geom_bar(stat = "identity", width = 1) +
+  coord_polar("y", start = 0) +
+  scale_fill_manual(values = c(
+    "No Education" = "#FF9999", 
+    "Pre-K" = "#66B2FF", 
+    "Elementary" = "#99FF99", 
+    "JHS" = "#FFCC99", 
+    "SHS" = "#FFD700", 
+    "Undergrad" = "#FF69B4", 
+    "PhD" = "#FFB6C1", 
+    "SPED" = "#B0E0E6", 
+    "Vocational" = "#DDA0DD"
+  )) +
+  theme_minimal() +
+  labs(title = "Distribution of Education Levels", fill = "Education Level") +
+  theme(
+    axis.title.x = element_blank(),
+    axis.title.y = element_blank(),
+    panel.grid = element_blank(),
+    axis.text.x = element_blank(),
+    plot.title = element_text(size = 14, face = "bold", family = "Times New Roman"),
+    legend.text = element_text(size = 10, family = "Times New Roman"),
+    legend.title = element_text(size = 10, family = "Times New Roman"),
+    legend.position = "none"  # Hide legend in the pie chart
+  )
+
+# Create a separate legend plot
+legend_plot <- ggplot(education_summary, aes(x = "", y = Count, fill = `Education Level`)) +
+  geom_bar(stat = "identity", width = 1) +
+  scale_fill_manual(values = c(
+    "No Education" = "#FF9999", 
+    "Pre-K" = "#66B2FF", 
+    "Elementary" = "#99FF99", 
+    "JHS" = "#FFCC99", 
+    "SHS" = "#FFD700", 
+    "Undergrad" = "#FF69B4", 
+    "PhD" = "#FFB6C1", 
+    "SPED" = "#B0E0E6", 
+    "Vocational" = "#DDA0DD"
+  )) +
+  theme_void() +
+  guides(fill = guide_legend(title = "Education Level", title.position = "top", title.hjust = 0.5, ncol = 1))
+
+# Extract the legend as a separate grob
+legend_grob <- ggplotGrob(legend_plot + theme(legend.position = "right"))$grobs[[which(sapply(ggplotGrob(legend_plot + theme(legend.position = "right"))$grobs, function(x) x$name) == "guide-box")]]
+
+# Create a table (counts and percentages)
+tbl_data <- education_summary %>%
+  arrange(desc(Count)) %>%
+  mutate(Label = paste0(`Education Level`, ": ", Count, " (", Percentage, "%)"))
+
+# Display pie chart and table with smaller text in the table
+tbl_theme <- ttheme_minimal(
+  core = list(fg_params = list(cex = 0.8)),  # Adjust text size here
+  colhead = list(fg_params = list(cex = 0.8)),
+  base_family = "Times New Roman"
+)
+
+tbl_grob <- tableGrob(tbl_data[, c("Label")], rows = NULL, theme = tbl_theme)
+tbl_grob$grobs[[1]]$label <- "Count | Percentage"
+
+# Combine pie chart, legend, and table
+combined_plot <- grid.arrange(
+  pie_chart,
+  legend_grob,
+  tbl_grob,
+  widths = c(2, 1, 2),  # Adjust the width ratio between pie chart, legend, and table
+  nrow = 1
+)
+
+# Display the combined plot
+print(combined_plot)
+```

@@ -1,0 +1,1404 @@
+---
+title: "Replication: Does the US Labor Market Reward International Experience? By Susan Pozo"
+author: "Carlos A. Conda III"
+format: 
+  html:
+    toc: true
+    theme: united
+    embed-resources: true
+knitr:
+  opts_chunk: 
+    warning: false
+    message: false
+editor: visual
+bibliography: references.bib
+link-citations: true
+---
+
+```{r}
+# install and load necessary package
+# `dplyr` can be used for filtering, selecting, summarizing, mutating, and arranging the data frame
+library(dplyr)
+```
+
+```{r}
+data <- read.csv("usa_00020.csv.gz")
+```
+
+The paper replicates tables one to three of Susan Pozo's study: Does the US Labor Market Reward International Experience? [@Pozo2014]
+
+The data was acquired from the 2005-2010 American Community Survey (ACS) 5-year PUMS. [@ipums]
+
+# TABLE 1: Code
+
+```{r}
+# subset for US born + conditions
+
+# Subset for INTs + conditions
+int <- data %>%
+  filter(                           # Age is already filtered through IPUMS
+    (CITIZEN == 1)                  # Born abroad / American parents
+        )
+
+# subset for US born + conditions
+us.born <- data %>% 
+  filter(                           # Age is already filtered through IPUMS
+    (BPL <= 56 | BPL == 105 | BPL == 110 | BPL == 115 | BPLD == 71047) 
+    # Birthplace wrt. defintion of US born
+        )
+```
+
+### **1.1 Mean Female**
+
+```{r}
+
+# Born US Soil
+# Calculate the mean of (2s) using `mean` function
+f.us.mean <- mean(us.born$SEX == 2, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+f.us.perc <- round(f.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of (2s) using `mean` function
+f.int.mean <- mean(int$SEX == 2, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+f.int.perc <- round(f.int.mean * 100, digits = 1)
+```
+
+### 1.2 Mean Age
+
+```{r}
+
+# INT
+# Calculate mean for age using `mean` function and 'round' function to round the result to one decimal place
+int.age <- int %>%
+  summarise(
+   mean.int.age = round(mean(AGE), digits = 1)
+  )
+
+
+
+# Born US Soil
+# Calculate mean for age using `mean` function and 'round' function to round the result to one decimal place
+us.age <- us.born %>%
+  summarise(
+    mean.us.age = round(mean(AGE), digits = 1)
+  )
+```
+
+### 1.3 Mean Married
+
+```{r}
+
+# Born US Soil
+# Calculate the mean of (1s) and (2s) using `mean` function
+marr.us.mean <- mean(us.born$MARST == 1 | us.born$MARST == 2, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+marr.us.perc <- round(marr.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of (1s) and (2s) using `mean` function
+marr.int.mean <- mean(int$MARST == 1 | int$MARST == 2, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+marr.int.perc <- round(marr.int.mean * 100, digits = 1)
+```
+
+### 1.4 Mean Never Married
+
+```{r}
+
+# Born US Soil
+# Calculate the mean of (6s) using `mean` function
+nev.us.mean <- mean(us.born$MARST == 6, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+nev.us.perc <- round(nev.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of (6s) using `mean` function
+nev.int.mean <- mean(int$MARST == 6, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+nev.int.perc <- round(nev.int.mean * 100, digits = 1)
+```
+
+### 1.5 Mean Divorced
+
+```{r}
+
+# Born US Soil
+# Calculate the mean of (3s) and (4s) using `mean` function
+div.us.mean <- mean(us.born$MARST == 3 | us.born$MARST == 4, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+div.us.perc <- round(div.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of (3s) and (4s) using `mean` function
+div.int.mean <- mean(int$MARST == 3 | int$MARST == 4, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+div.int.perc <- round(div.int.mean * 100, digits = 1)
+```
+
+### 1.6 Mean Military
+
+```{r}
+# Born US Soil
+# Calculate the mean of (12s) and (20s) using `mean` function
+mil.us.mean <- mean(us.born$VETSTATD == 12 | us.born$VETSTATD >= 20, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+mil.us.perc <- round(mil.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of (12s) and (20s) using `mean` function
+mil.int.mean <- mean(int$VETSTATD == 12 | int$VETSTATD >= 20, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+mil.int.perc <- round(mil.int.mean * 100, digits = 1)
+```
+
+### 1.7 Mean Full-time
+
+```{r}
+# definition of full-time: worked at least 48 weeks last year and usually more than 34 hours a week
+
+# Born US Soil
+# Calculate the mean of "full-time" using `mean` function
+full.us.mean <- mean(us.born$WKSWORK2 >= 5 & us.born$UHRSWORK > 34, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+full.us.perc <- round(full.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of "full-time" using `mean` function
+full.int.mean <- mean(int$WKSWORK2 >= 5 & int$UHRSWORK > 34, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+full.int.perc <- round(full.int.mean * 100, digits = 1)
+```
+
+### 1.8 Mean Unemployed
+
+```{r}
+# Born US Soil
+# Calculate the mean of unemployed (2s) using `mean` function
+un.us.mean <- mean(us.born$EMPSTAT == 2, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+un.us.perc <- round(un.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of unemployed (2s) using `mean` function
+un.int.mean <- mean(int$EMPSTAT == 2, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+un.int.perc <- round(un.int.mean * 100, digits = 1)
+```
+
+### 1.9 Mean Earnings
+
+|                                                                                                                                                                                                                                               |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Since the `ADJINC` variable was not directly accessible through IPUMS USA (variables), I sought alternative sources to inflation-adjust the `INCWAGE` variable. Fortunately, I found a reliable solution in IPUMS' data dictionary. [@census] |
+
+**Adjust for inflation and create new ADJINC VARIABLE:**
+
+```{r}
+# define the inflation-adjustment factors for each year
+adjustment_factors <- c(1.015675 * 1.08139142,
+                        1.016787 * 1.05155993,
+                        1.018389 * 1.01265022,
+                        0.999480 * 1.01650794,
+                        1.007624 * 1.00000000)
+
+# create a new column named ADJINC by multiplying INCWAGE with the corresponding adjustment factor based on the year
+adj.data <- data %>%
+  mutate(ADJINC = case_when(
+    YEAR == 2006 ~ INCWAGE * adjustment_factors[1],
+    YEAR == 2007 ~ INCWAGE * adjustment_factors[2],
+    YEAR == 2008 ~ INCWAGE * adjustment_factors[3],
+    YEAR == 2009 ~ INCWAGE * adjustment_factors[4],
+    YEAR == 2010 ~ INCWAGE * adjustment_factors[5],
+  ))
+```
+
+```{r}
+# subset for US born + conditions given new data frame (adj.data)
+
+# subset for INTs + conditions
+int.df <- adj.data %>%
+  filter(                           # Age is already filtered from `data`
+    (CITIZEN == 1)                  # Born abroad / American parents
+        )
+
+# subset for US born + conditions
+us.born.df <- adj.data %>% 
+  filter(                           # Age is already filtered through IPUMS
+    (BPL <= 56 | BPL == 105 | BPL == 110 | BPL == 115 | BPLD == 71047) 
+    # Birthplace wrt. defintion of US born
+        )
+```
+
+```{r}
+# mean of ADJINC variable for int.df subset
+earn.int.mean <- int.df %>%
+  summarize(int.ADJINC = mean(ADJINC, na.rm = TRUE))
+
+# mean of ADJINC variable for us.born.df subset
+earn.us.mean <- us.born.df %>%
+  summarize(us.ADJINC = mean(ADJINC, na.rm = TRUE))
+
+# round up
+earn.int.mean.r <- round(earn.int.mean, digits = 0)
+earn.us.mean.r <- round(earn.us.mean, digits = 0)
+
+# print results
+print(earn.int.mean.r)
+print(earn.us.mean.r)
+```
+
+### 1.10 Mean Graduate
+
+```{r}
+# definition of Graduate: Master's, Professional, Doctoral Degree
+
+# Born US Soil
+# Calculate the mean of graduates or professional degrees (114s, 115s, 116s)
+grad.us.mean <- mean(us.born$EDUCD == 114 | us.born$EDUCD == 115 | us.born$EDUCD == 116, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+grad.us.perc <- round(grad.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of graduates or professional degrees (114s, 115s, 116s)
+grad.int.mean <- mean(int$EDUCD == 114 | int$EDUCD == 115 | int$EDUCD == 116, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+grad.int.perc <- round(grad.int.mean * 100, digits = 1)
+```
+
+### 1.11 Mean College Degree
+
+```{r}
+# definition of College: Bachelor's
+
+# Born US Soil
+# Calculate the mean of "College" (101s)
+col.us.mean <- mean(us.born$EDUCD == 101, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+col.us.perc <- round(col.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of "College" (101s)
+col.int.mean <- mean(int$EDUCD == 101, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+col.int.perc <- round(col.int.mean * 100, digits = 1)
+```
+
+### 1.12 Mean Some College
+
+```{r}
+# Born US Soil
+# Calculate the mean of "Some College" (65s, 71s, 81s, 82s, 83s)
+scol.us.mean <- mean(us.born$EDUCD == 065
+                     | us.born$EDUCD == 071
+                     | us.born$EDUCD == 081
+                     | us.born$EDUCD == 082
+                     | us.born$EDUCD == 083
+                    ,na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+scol.us.perc <- round(scol.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of "Some College" (65s, 71s, 81s, 82s, 83s)
+scol.int.mean <- mean(int$EDUCD == 065
+                     | int$EDUCD == 065
+                     | int$EDUCD == 071
+                     | int$EDUCD == 081
+                     | int$EDUCD == 082
+                     | int$EDUCD == 083
+                    ,na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+scol.int.perc <- round(scol.int.mean * 100, digits = 1)
+```
+
+### 1.13 Mean HS Graduate
+
+```{r}
+# Born US Soil
+# Calculate the mean of HS graduates (62s, 63s, 64s)
+hs.us.mean <- mean(us.born$EDUCD == 062
+                     | us.born$EDUCD == 063
+                     | us.born$EDUCD == 064
+                    ,na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+hs.us.perc <- round(hs.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of HS graduates (62s, 63s, 64s)
+hs.int.mean <- mean(int$EDUCD == 062
+                     | int$EDUCD == 063
+                     | int$EDUCD == 064
+                    ,na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+hs.int.perc <- round(hs.int.mean * 100, digits = 1)
+
+
+
+# Print Mean for each subgroup
+cat("Mean Graduate (US):", hs.us.perc, "\n")
+cat("Mean Graduate (INT):", hs.int.perc, "\n")
+```
+
+### 1.14 Mean Less than HS
+
+```{r}
+# Born US Soil
+# Calculate the mean of Less than HS, educational attainment (61s)
+lhs.us.mean <- mean(us.born$EDUCD <= 061,na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+lhs.us.perc <- round(lhs.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of Less than HS, educational attainment (61s)
+lhs.int.mean <- mean(int$EDUCD <= 061,na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+lhs.int.perc <- round(lhs.int.mean * 100, digits = 1)
+```
+
+### 1.15 Mean NLF
+
+```{r}
+# Born US Soil
+# Calculate the mean of "Not in Labor Force" (3s)
+nlf.us.mean <- mean(us.born$EMPSTAT == 3, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+nlf.us.perc <- round(nlf.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of "Not in Labor Force" (3s)
+nlf.int.mean <- mean(int$EMPSTAT == 3, na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+nlf.int.perc <- round(nlf.int.mean * 100, digits = 1)
+```
+
+### 1.16 Mean Self-Employed
+
+```{r}
+# Born US Soil
+# Calculate the mean of Less than HS, educational attainment (10s, 11s, 12, 13s, 14s, 1s)
+se.us.mean <- mean(us.born$CLASSWKRD == 10
+                   | us.born$CLASSWKRD == 11
+                   | us.born$CLASSWKRD == 12
+                   | us.born$CLASSWKRD == 13
+                   | us.born$CLASSWKRD == 14
+                   | us.born$CLASSWKR == 1
+                   ,na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+se.us.perc <- round(se.us.mean * 100, digits = 1)
+
+
+
+# INT
+# Calculate the mean of Less than HS, educational attainment (10s, 11s, 12, 13s, 14s, 1s)
+se.int.mean <- mean(int$CLASSWKRD == 10
+                    | int$CLASSWKRD == 11
+                    | int$CLASSWKRD == 12
+                    | int$CLASSWKRD == 13
+                    | int$CLASSWKRD == 14
+                    | int$CLASSWKR == 1
+                    , na.rm = TRUE)
+
+# Convert means to percentages and round to two decimal places
+se.int.perc <- round(se.int.mean * 100, digits = 1)
+
+
+# Print Mean for each subgroup
+cat("Mean Less than HS (US):", se.us.perc, "\n")
+cat("Mean Less than HS (INT):", se.int.perc, "\n")
+```
+
+### 1.17 Sample Size Count
+
+```{r}
+# Count observations for 'int' subset
+int.count <- nrow(int)
+
+# Count observations for 'us.born' subset
+us.born.count <- nrow(us.born)
+
+# Print the counts
+cat("Sample size for INTs:", int.count, "\n")
+cat("Sample size for US born:", us.born.count, "\n")
+
+```
+
+### Table 1 — Means for Sample of Working Age from the 2006–2010 ACS
+
+|                                       |                              |                               |
+|:-------------------------------------:|:----------------------------:|:-----------------------------:|
+|            Characteristic             |         Born US Soil         |            *INTs*             |
+|                Female                 |        `r f.us.perc`         |        `r f.int.perc`         |
+|                  Age                  |    `r us.age$mean.us.age`    |   `r int.age$mean.int.age`    |
+|                Married                |       `r marr.us.perc`       |       `r marr.int.perc`       |
+|             Never married             |       `r nev.us.perc`        |       `r nev.int.perc`        |
+|               Divorced                |       `r div.us.perc`        |       `r div.int.perc`        |
+|               Military                |       `r mil.us.perc`        |       `r mil.int.perc`        |
+|               Full-time               |       `r full.us.perc`       |       `r full.int.perc`       |
+|              Unemployed               |        `r un.us.perc`        |        `r un.int.perc`        |
+| Earnings (check code 1.9 for clarity) | `r earn.us.mean` or \$37,291 | `r earn.int.mean` or \$43,681 |
+|               Graduate                |       `r grad.us.perc`       |       `r grad.int.perc`       |
+|            College Degree             |       `r col.us.perc`        |       `r col.int.perc`        |
+|          Some College Degree          |       `r scol.us.perc`       |       `r scol.int.perc`       |
+|              HS Graduate              |        `r hs.us.perc`        |        `r hs.int.perc`        |
+|             Less than HS              |       `r lhs.us.perc`        |       `r lhs.int.perc`        |
+|                  NLF                  |       `r nlf.us.perc`        |       `r nlf.int.perc`        |
+|             Self-Employed             |        `r se.us.perc`        |        `r se.int.perc`        |
+|            **Sample Size**            |      `r us.born.count`       |         `r int.count`         |
+
+# TABLE 2: Code
+
+### 2.1 Dummy: INT
+
+```{r}
+# dummy variable `INT` (0 = not present, 1 = present)
+# the parameters were (Born abroad of US parents and came back to the US before the age=17)
+adj.data$INT <- ifelse(adj.data$CITIZEN == 1 & 
+                      (adj.data$YRIMMIG - adj.data$BIRTHYR) %in% 1:16, 1, 0)
+```
+
+### 2.2 Dummy: Married
+
+```{r}
+# dummy variable 'Married' (0 = not present, 1 = present)
+adj.data$Married <- ifelse(adj.data$MARST %in% c(1, 2), 1, 0)
+```
+
+### 2.3 Dummy Grad
+
+```{r}
+# dummy variable 'Grad' (0 = not present, 1 = present)
+adj.data$Grad <- ifelse(adj.data$EDUCD %in% c(114, 115, 116), 1, 0)
+```
+
+### 2.4 Dummy BA
+
+```{r}
+# dummy variable 'BA' (0 = not present, 1 = present)
+adj.data$BA <- ifelse(adj.data$EDUCD %in% c(101), 1,0)
+```
+
+### 2.5 Dummy \< BA
+
+```{r}
+# dummy variable '<BA' (0 = not present, 1 = present)
+adj.data$`<BA` <- ifelse(adj.data$EDUCD %in% c(065, 071, 081, 082, 083), 1,0)
+```
+
+### 2.6 Dummy HS
+
+```{r}
+# dummy variable 'HS' (0 = not present, 1 = present)
+adj.data$HS <- ifelse(adj.data$EDUCD %in% c(062, 063, 064), 1,0)
+```
+
+### 2.8 Dummy Military
+
+```{r}
+# dummy variable 'Military' (0 = not present, 1 = present)
+adj.data$Military <- ifelse(adj.data$VETSTATD %in% c(12, 20, 21, 22, 23), 1, 0)
+```
+
+### 2.9 Column 1 and 2: Subset Female & Male
+
+```{r}
+# subset for females
+f.col.1 <- adj.data %>%
+  filter(
+    SEX == 2 &
+    (WKSWORK1 >= 48 | UHRSWORK > 34) &
+    (CITIZEN == 1 | BPL <= 56 | BPL == 105 | BPL == 110 | BPL == 115 | BPLD == 71047)
+  )
+
+
+# subset for males
+m.col.2 <- adj.data %>%
+  filter(
+    (SEX == 1) &
+    (WKSWORK1 >= 48 | UHRSWORK > 34) &
+    (CITIZEN == 1 | BPL <= 56 | BPL == 105 | BPL == 110 | BPL == 115 | BPLD == 71047)
+  )
+
+# remove rows where ADJINC is equal to 0, this because log(0) = undefined
+f.col.1 <- f.col.1[f.col.1$ADJINC != 0, ]
+m.col.2 <- m.col.2[m.col.2$ADJINC != 0, ]
+```
+
+### **2.10 Column 3 and 4: Subset Female & Male (Restrict 'Jus Soli')**
+
+|                                                                                                                                                                                                                                                                                                                                                        |
+|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| The author provided a reference for countries that have a `Jus Soli` statute [@jussoli], which I excluded in the subset (given the parameters set by the author). However, some countries had special cases for `Jus Soli` which were not addressed in the paper. Because of this, the results of the coefficients might slightly vary from the table. |
+
+```{r}
+# subset for female and male who are born in countries without a `jus soli` statute
+f.col.3 <- adj.data %>%
+  filter(
+    SEX == 2 &
+    (WKSWORK1 >= 48 | UHRSWORK > 34) &
+    (CITIZEN == 1 | BPLD == 52000 
+                  | BPLD == 60011
+                  | BPLD == 43100
+                  | BPLD == 60071
+                  | BPLD == 26042
+                  | BPL == 450
+                  | BPLD == 46541
+                  | BPLD == 26043
+                  | BPLD == 53000
+                  | BPLD == 52110
+                  | BPLD == 42000
+                  | BPLD == 60020
+                  | BPLD == 52120
+                  | BPLD == 60091
+                  | BPLD == 51000
+                  | BPLD == 45100
+                  | BPLD == 60021
+                  | BPLD == 60041
+                  | BPLD == 51100
+                  | BPLD == 60072
+                  | BPLD == 16020
+                  | BPLD == 60072
+                  | BPLD == 50000
+                  | BPLD == 15011
+                  | BPLD == 60075
+                  | BPLD == 60026
+                  | BPLD == 45710
+                  | BPLD == 53100
+                  | BPLD == 45212
+                  | BPLD == 40000
+                  | BPLD == 60043
+                  | BPLD == 60012
+                  | BPLD == 60065
+                  | BPLD == 46000
+                  | BPLD == 71015
+                  | BPLD == 40100
+                  | BPLD == 60077
+                  | BPLD == 45300
+                  | BPLD == 60023
+                  | BPLD == 43300
+                  | BPLD == 52100
+                  | BPLD == 52200
+                  | BPLD == 53440
+                  | BPLD == 43400
+                  | BPLD == 50100
+                  | BPLD == 53500
+                  | BPLD == 46543
+                  | BPLD == 60045
+                  | BPLD == 71032
+                  | BPLD == 50210
+                  | BPLD == 50220
+                  | BPLD == 53600
+                  | BPLD == 51300
+                  | BPLD == 53700
+                  | BPLD == 60092
+                  | BPLD == 60027
+                  | BPLD == 60013
+                  | BPLD == 46200
+                  | BPLD == 42300
+                  | BPLD == 60046
+                  | BPLD == 60047
+                  | BPLD == 51400
+                  | BPLD == 52300
+                  | BPLD == 60028
+                  | BPLD == 43500
+                  | BPLD == 71041
+                  | BPLD == 60029
+                  | BPLD == 71042
+                  | BPLD == 42400
+                  | BPLD == 50030
+                  | BPLD == 60014
+                  | BPLD == 60049
+                  | BPLD == 52130
+                  | BPLD == 60093
+                  | BPLD == 71034
+                  | BPLD == 42500
+                  | BPLD == 70020
+                  | BPLD == 21060
+                  | BPLD == 60031
+                  | BPLD == 40400
+                  | BPLD == 53800
+                  | BPLD == 52140
+                  | BPLD == 71012
+                  | BPLD == 30050
+                  | BPLD == 51500
+                  | BPLD == 45500
+                  | BPLD == 43600
+                  | BPLD == 53900
+                  | BPLD == 45600
+                  | BPLD == 46500
+                  | BPLD == 60051
+                  | BPLD == 26057
+                  | BPLD == 26058
+                  | BPLD == 26059
+                  | BPLD == 60078
+                  | BPLD == 54000
+                  | BPLD == 60032
+                  | BPLD == 60052
+                  | BPLD == 60033
+                  | BPLD == 51600
+                  | BPLD == 45212
+                  | BPLD == 45780
+                  | BPLD == 60094
+                  | BPLD == 43800
+                  | BPLD == 52150
+                  | BPLD == 60015
+                  | BPLD == 60095
+                  | BPLD == 40500
+                  | BPLD == 42600
+                  | BPLD == 54100
+                  | BPLD == 50040
+                  | BPLD == 60054
+                  | BPLD == 51700
+                  | BPLD == 60034
+                  | BPLD == 71023
+                  | BPLD == 26060
+                  | BPLD == 60016
+                  | BPLD == 54200
+                  | BPLD == 71028
+                  | BPLD == 60055
+                  | BPLD == 46530
+                  | BPLD == 54300
+                  | BPLD == 46547
+                  | BPLD == 71014
+                  | BPLD == 51800
+                  | BPLD == 54400
+                  | BPLD == 54500
+                  | BPLD == 60056
+                  | BPLD == 60057)
+                )
+
+m.col.4 <- adj.data %>%
+  filter(
+    SEX == 1 &
+    (WKSWORK1 >= 48 | UHRSWORK > 34) &
+    (CITIZEN == 1 | BPLD == 52000 
+                  | BPLD == 60011
+                  | BPLD == 43100
+                  | BPLD == 60071
+                  | BPLD == 26042
+                  | BPL == 450
+                  | BPLD == 46541
+                  | BPLD == 26043
+                  | BPLD == 53000
+                  | BPLD == 52110
+                  | BPLD == 42000
+                  | BPLD == 60020
+                  | BPLD == 52120
+                  | BPLD == 60091
+                  | BPLD == 51000
+                  | BPLD == 45100
+                  | BPLD == 60021
+                  | BPLD == 60041
+                  | BPLD == 51100
+                  | BPLD == 60072
+                  | BPLD == 16020
+                  | BPLD == 60072
+                  | BPLD == 50000
+                  | BPLD == 15011
+                  | BPLD == 60075
+                  | BPLD == 60026
+                  | BPLD == 45710
+                  | BPLD == 53100
+                  | BPLD == 45212
+                  | BPLD == 40000
+                  | BPLD == 60043
+                  | BPLD == 60012
+                  | BPLD == 60065
+                  | BPLD == 46000
+                  | BPLD == 71015
+                  | BPLD == 40100
+                  | BPLD == 60077
+                  | BPLD == 45300
+                  | BPLD == 60023
+                  | BPLD == 43300
+                  | BPLD == 52100
+                  | BPLD == 52200
+                  | BPLD == 53440
+                  | BPLD == 43400
+                  | BPLD == 50100
+                  | BPLD == 53500
+                  | BPLD == 46543
+                  | BPLD == 60045
+                  | BPLD == 71032
+                  | BPLD == 50210
+                  | BPLD == 50220
+                  | BPLD == 53600
+                  | BPLD == 51300
+                  | BPLD == 53700
+                  | BPLD == 60092
+                  | BPLD == 60027
+                  | BPLD == 60013
+                  | BPLD == 46200
+                  | BPLD == 42300
+                  | BPLD == 60046
+                  | BPLD == 60047
+                  | BPLD == 51400
+                  | BPLD == 52300
+                  | BPLD == 60028
+                  | BPLD == 43500
+                  | BPLD == 71041
+                  | BPLD == 60029
+                  | BPLD == 71042
+                  | BPLD == 42400
+                  | BPLD == 50030
+                  | BPLD == 60014
+                  | BPLD == 60049
+                  | BPLD == 52130
+                  | BPLD == 60093
+                  | BPLD == 71034
+                  | BPLD == 42500
+                  | BPLD == 70020
+                  | BPLD == 21060
+                  | BPLD == 60031
+                  | BPLD == 40400
+                  | BPLD == 53800
+                  | BPLD == 52140
+                  | BPLD == 71012
+                  | BPLD == 30050
+                  | BPLD == 51500
+                  | BPLD == 45500
+                  | BPLD == 43600
+                  | BPLD == 53900
+                  | BPLD == 45600
+                  | BPLD == 46500
+                  | BPLD == 60051
+                  | BPLD == 26057
+                  | BPLD == 26058
+                  | BPLD == 26059
+                  | BPLD == 60078
+                  | BPLD == 54000
+                  | BPLD == 60032
+                  | BPLD == 60052
+                  | BPLD == 60033
+                  | BPLD == 51600
+                  | BPLD == 45212
+                  | BPLD == 45780
+                  | BPLD == 60094
+                  | BPLD == 43800
+                  | BPLD == 52150
+                  | BPLD == 60015
+                  | BPLD == 60095
+                  | BPLD == 40500
+                  | BPLD == 42600
+                  | BPLD == 54100
+                  | BPLD == 50040
+                  | BPLD == 60054
+                  | BPLD == 51700
+                  | BPLD == 60034
+                  | BPLD == 71023
+                  | BPLD == 26060
+                  | BPLD == 60016
+                  | BPLD == 54200
+                  | BPLD == 71028
+                  | BPLD == 60055
+                  | BPLD == 46530
+                  | BPLD == 54300
+                  | BPLD == 46547
+                  | BPLD == 71014
+                  | BPLD == 51800
+                  | BPLD == 54400
+                  | BPLD == 54500
+                  | BPLD == 60056
+                  | BPLD == 60057)
+                )
+
+f.col.3 <- f.col.3[f.col.3$ADJINC != 0, ]
+m.col.4 <- m.col.4[m.col.4$ADJINC != 0, ]
+```
+
+### 2.11 Column 1 Regression
+
+```{r}
+# run regression for column 1 (female)
+reg.f.1 <- lm(log(ADJINC) ~ INT + AGE + I(AGE^2) + I(AGE^3) +
+            Married + Grad + BA + `<BA` + HS + Military, data = f.col.1)
+
+summary(reg.f.1)
+```
+
+### 2.12 Column 2 Regression
+
+```{r}
+# run regression for column 2 (male)
+reg.m.2 <- lm(log(ADJINC) ~ INT + AGE + I (AGE^2) + I(AGE^3) + 
+            Married + Grad + BA + `<BA` + HS + Military, data = m.col.2)
+
+summary(reg.m.2)
+```
+
+### 2.13 Column 3 Regression
+
+```{r}
+# run regression for column 3 (female^a) a = born in country w/o `jus soli` statute
+reg.f.3 <- lm(log(ADJINC) ~ INT + AGE + I (AGE^2) + I(AGE^3) + 
+            Married + Grad + BA + `<BA` + HS + Military, data = f.col.3)
+
+summary(reg.f.3)
+```
+
+### 2.14 Column 4 Regression
+
+```{r}
+# run regression for column 3 (male^a) a = born in country w/o `jus soli` statute
+reg.m.4 <- lm(log(ADJINC) ~ INT + AGE + I (AGE^2) + I(AGE^3) + 
+            Married + Grad + BA + `<BA` + HS + Military, data = m.col.4)
+
+summary(reg.m.4)
+```
+
+#### 2.11.1 Extracting Column 1 Coefficients
+
+```{r}
+# print (B) coefficients from reg.f.1
+c1.INT <- coef(reg.f.1)["INT"]
+c1.AGE <- coef(reg.f.1)["AGE"]
+c1.AGE2 <- coef(reg.f.1)["I(AGE^2)"]
+c1.AGE3 <- coef(reg.f.1)["I(AGE^3)"]
+c1.Married <- coef(reg.f.1)["Married"]
+c1.Grad <- coef(reg.f.1)["Grad"]
+c1.BA <- coef(reg.f.1)["BA"]
+c1.lessBA <- coef(reg.f.1)["`<BA`"]
+c1.HS <- coef(reg.f.1)["HS"]
+c1.Military <- coef(reg.f.1)["Military"]
+
+# print (B) standard errors for reg.f.1
+se1.INT <- summary(reg.f.1)$coefficients["INT", "Std. Error"]
+se1.AGE <- summary(reg.f.1)$coefficients["AGE", "Std. Error"]
+se1.AGE2 <- summary(reg.f.1)$coefficients["I(AGE^2)", "Std. Error"]
+se1.AGE3 <- summary(reg.f.1)$coefficients["I(AGE^3)", "Std. Error"]
+se1.Married <- summary(reg.f.1)$coefficients["Married", "Std. Error"]
+se1.Grad <- summary(reg.f.1)$coefficients["Grad", "Std. Error"]
+se1.BA <- summary(reg.f.1)$coefficients["BA", "Std. Error"]
+se1.lessBA <- summary(reg.f.1)$coefficients["`<BA`", "Std. Error"]
+se1.HS <- summary(reg.f.1)$coefficients["HS", "Std. Error"]
+se1.Military <- summary(reg.f.1)$coefficients["Military", "Std. Error"]
+
+# r-squared for reg.f.1
+c1.r.squared <- summary(reg.f.1)$r.squared
+
+# round coefficients and standard errors to the nearest thousands
+c1.INT <- round(c1.INT, digits = 3)
+c1.AGE <- round(c1.AGE, digits = 3)
+c1.AGE2 <- round(c1.AGE2, digits = 3)
+c1.AGE3 <- round(c1.AGE3, digits = 3)
+c1.Married <- round(c1.Married, digits = 3)
+c1.Grad <- round(c1.Grad, digits = 3)
+c1.BA <- round(c1.BA, digits = 3)
+c1.lessBA <- round(c1.lessBA, digits = 3)
+c1.HS <- round(c1.HS, digits = 3)
+c1.Military <- round(c1.Military, digits = 3)
+
+se1.INT <- round(se1.INT, digits = 3)
+se1.AGE <- round(se1.AGE, digits = 3)
+se1.AGE2 <- round(se1.AGE2, digits = 3)
+se1.AGE3 <- round(se1.AGE3, digits = 3)
+se1.Married <- round(se1.Married, digits = 3)
+se1.Grad <- round(se1.Grad, digits = 3)
+se1.BA <- round(se1.BA, digits = 3)
+se1.lessBA <- round(se1.lessBA, digits = 3)
+se1.HS <- round(se1.HS, digits = 3)
+se1.Military <- round(se1.Military, digits = 3)
+
+# round r-squared to the nearest thousands
+c1.r.squared <- round(c1.r.squared, digits = 3)
+
+# count observations for column 1
+count.col.1 <- nrow(f.col.1)
+```
+
+#### 2.12.1 Extracting Column 2 Coefficients
+
+```{r}
+# print (B) coefficients for reg.m.2
+c2.INT <- coef(reg.m.2)["INT"]
+c2.AGE <- coef(reg.m.2)["AGE"]
+c2.AGE2 <- coef(reg.m.2)["I(AGE^2)"]
+c2.AGE3 <- coef(reg.m.2)["I(AGE^3)"]
+c2.Married <- coef(reg.m.2)["Married"]
+c2.Grad <- coef(reg.m.2)["Grad"]
+c2.BA <- coef(reg.m.2)["BA"]
+c2.lessBA <- coef(reg.m.2)["`<BA`"]
+c2.HS <- coef(reg.m.2)["HS"]
+c2.Military <- coef(reg.m.2)["Military"]
+
+# print (B) standard errors for reg.m.2
+se2.INT <- summary(reg.m.2)$coefficients["INT", "Std. Error"]
+se2.AGE <- summary(reg.m.2)$coefficients["AGE", "Std. Error"]
+se2.AGE2 <- summary(reg.m.2)$coefficients["I(AGE^2)", "Std. Error"]
+se2.AGE3 <- summary(reg.m.2)$coefficients["I(AGE^3)", "Std. Error"]
+se2.Married <- summary(reg.m.2)$coefficients["Married", "Std. Error"]
+se2.Grad <- summary(reg.m.2)$coefficients["Grad", "Std. Error"]
+se2.BA <- summary(reg.m.2)$coefficients["BA", "Std. Error"]
+se2.lessBA <- summary(reg.m.2)$coefficients["`<BA`", "Std. Error"]
+se2.HS <- summary(reg.m.2)$coefficients["HS", "Std. Error"]
+se2.Military <- summary(reg.m.2)$coefficients["Military", "Std. Error"]
+
+# r-squared for reg.m.2
+c2.r.squared <- summary(reg.m.2)$r.squared
+
+# round coefficients and standard errors to the nearest thousands
+c2.INT <- round(c2.INT, digits = 3)
+c2.AGE <- round(c2.AGE, digits = 3)
+c2.AGE2 <- round(c2.AGE2, digits = 3)
+c2.AGE3 <- round(c2.AGE3, digits = 3)
+c2.Married <- round(c2.Married, digits = 3)
+c2.Grad <- round(c2.Grad, digits = 3)
+c2.BA <- round(c2.BA, digits = 3)
+c2.lessBA <- round(c2.lessBA, digits = 3)
+c2.HS <- round(c2.HS, digits = 3)
+c2.Military <- round(c2.Military, digits = 3)
+
+se2.INT <- round(se2.INT, digits = 3)
+se2.AGE <- round(se2.AGE, digits = 3)
+se2.AGE2 <- round(se2.AGE2, digits = 3)
+se2.AGE3 <- round(se2.AGE3, digits = 3)
+se2.Married <- round(se2.Married, digits = 3)
+se2.Grad <- round(se2.Grad, digits = 3)
+se2.BA <- round(se2.BA, digits = 3)
+se2.lessBA <- round(se2.lessBA, digits = 3)
+se2.HS <- round(se2.HS, digits = 3)
+se2.Military <- round(se2.Military, digits = 3)
+
+# round r-squared to the nearest thousands
+c2.r.squared <- round(c2.r.squared, digits = 3)
+
+# count observations for column 2
+count.col.2 <- nrow(m.col.2)
+```
+
+#### 2.13.1 Extracting Column 3 Coefficients
+
+```{r}
+# print (B) coefficients for reg.f.3
+c3.INT <- coef(reg.f.3)["INT"]
+c3.AGE <- coef(reg.f.3)["AGE"]
+c3.AGE2 <- coef(reg.f.3)["I(AGE^2)"]
+c3.AGE3 <- coef(reg.f.3)["I(AGE^3)"]
+c3.Married <- coef(reg.f.3)["Married"]
+c3.Grad <- coef(reg.f.3)["Grad"]
+c3.BA <- coef(reg.f.3)["BA"]
+c3.lessBA <- coef(reg.f.3)["`<BA`"]
+c3.HS <- coef(reg.f.3)["HS"]
+c3.Military <- coef(reg.f.3)["Military"]
+
+# print (B) standard errors for reg.f.3
+se3.INT <- summary(reg.f.3)$coefficients["INT", "Std. Error"]
+se3.AGE <- summary(reg.f.3)$coefficients["AGE", "Std. Error"]
+se3.AGE2 <- summary(reg.f.3)$coefficients["I(AGE^2)", "Std. Error"]
+se3.AGE3 <- summary(reg.f.3)$coefficients["I(AGE^3)", "Std. Error"]
+se3.Married <- summary(reg.f.3)$coefficients["Married", "Std. Error"]
+se3.Grad <- summary(reg.f.3)$coefficients["Grad", "Std. Error"]
+se3.BA <- summary(reg.f.3)$coefficients["BA", "Std. Error"]
+se3.lessBA <- summary(reg.f.3)$coefficients["`<BA`", "Std. Error"]
+se3.HS <- summary(reg.f.3)$coefficients["HS", "Std. Error"]
+se3.Military <- summary(reg.f.3)$coefficients["Military", "Std. Error"]
+
+# r-squared for reg.f.3
+c3.r.squared <- summary(reg.f.3)$r.squared
+
+# round coefficients and standard errors to the nearest thousands
+c3.INT <- round(c3.INT, digits = 3)
+c3.AGE <- round(c3.AGE, digits = 3)
+c3.AGE2 <- round(c3.AGE2, digits = 3)
+c3.AGE3 <- round(c3.AGE3, digits = 3)
+c3.Married <- round(c3.Married, digits = 3)
+c3.Grad <- round(c3.Grad, digits = 3)
+c3.BA <- round(c3.BA, digits = 3)
+c3.lessBA <- round(c3.lessBA, digits = 3)
+c3.HS <- round(c3.HS, digits = 3)
+c3.Military <- round(c3.Military, digits = 3)
+
+se3.INT <- round(se3.INT, digits = 3)
+se3.AGE <- round(se3.AGE, digits = 3)
+se3.AGE2 <- round(se3.AGE2, digits = 3)
+se3.AGE3 <- round(se3.AGE3, digits = 3)
+se3.Married <- round(se3.Married, digits = 3)
+se3.Grad <- round(se3.Grad, digits = 3)
+se3.BA <- round(se3.BA, digits = 3)
+se3.lessBA <- round(se3.lessBA, digits = 3)
+se3.HS <- round(se3.HS, digits = 3)
+se3.Military <- round(se3.Military, digits = 3)
+
+# round r-squared to the nearest thousands
+c3.r.squared <- round(c3.r.squared, digits = 3)
+
+# count observations for column 3
+count.col.3 <- nrow(f.col.3)
+```
+
+#### 2.14.1 Extracting Column 4 Coefficients
+
+```{r}
+# print (B) coefficients for reg.m.4
+c4.INT <- coef(reg.m.4)["INT"]
+c4.AGE <- coef(reg.m.4)["AGE"]
+c4.AGE2 <- coef(reg.m.4)["I(AGE^2)"]
+c4.AGE3 <- coef(reg.m.4)["I(AGE^3)"]
+c4.Married <- coef(reg.m.4)["Married"]
+c4.Grad <- coef(reg.m.4)["Grad"]
+c4.BA <- coef(reg.m.4)["BA"]
+c4.lessBA <- coef(reg.m.4)["`<BA`"]
+c4.HS <- coef(reg.m.4)["HS"]
+c4.Military <- coef(reg.m.4)["Military"]
+
+# print (B) standard errors for reg.m.4
+se4.INT <- summary(reg.m.4)$coefficients["INT", "Std. Error"]
+se4.AGE <- summary(reg.m.4)$coefficients["AGE", "Std. Error"]
+se4.AGE2 <- summary(reg.m.4)$coefficients["I(AGE^2)", "Std. Error"]
+se4.AGE3 <- summary(reg.m.4)$coefficients["I(AGE^3)", "Std. Error"]
+se4.Married <- summary(reg.m.4)$coefficients["Married", "Std. Error"]
+se4.Grad <- summary(reg.m.4)$coefficients["Grad", "Std. Error"]
+se4.BA <- summary(reg.m.4)$coefficients["BA", "Std. Error"]
+se4.lessBA <- summary(reg.m.4)$coefficients["`<BA`", "Std. Error"]
+se4.HS <- summary(reg.m.4)$coefficients["HS", "Std. Error"]
+se4.Military <- summary(reg.m.4)$coefficients["Military", "Std. Error"]
+
+# r-squared for reg.m.4
+c4.r.squared <- summary(reg.m.4)$r.squared
+
+# round coefficients and standard errors to the nearest thousands
+c4.INT <- round(c4.INT, digits = 3)
+c4.AGE <- round(c4.AGE, digits = 3)
+c4.AGE2 <- round(c4.AGE2, digits = 3)
+c4.AGE3 <- round(c4.AGE3, digits = 3)
+c4.Married <- round(c4.Married, digits = 3)
+c4.Grad <- round(c4.Grad, digits = 3)
+c4.BA <- round(c4.BA, digits = 3)
+c4.lessBA <- round(c4.lessBA, digits = 3)
+c4.HS <- round(c4.HS, digits = 3)
+c4.Military <- round(c4.Military, digits = 3)
+
+se4.INT <- round(se4.INT, digits = 3)
+se4.AGE <- round(se4.AGE, digits = 3)
+se4.AGE2 <- round(se4.AGE2, digits = 3)
+se4.AGE3 <- round(se4.AGE3, digits = 3)
+se4.Married <- round(se4.Married, digits = 3)
+se4.Grad <- round(se4.Grad, digits = 3)
+se4.BA <- round(se4.BA, digits = 3)
+se4.lessBA <- round(se4.lessBA, digits = 3)
+se4.HS <- round(se4.HS, digits = 3)
+se4.Military <- round(se4.Military, digits = 3)
+
+# round r-squared to the nearest thousands
+c4.r.squared <- round(c4.r.squared, digits = 3)
+
+# count observations for column 4
+count.col.4 <- nrow(m.col.4)
+```
+
+### Table 2 — LN(EARNINGS) WOMEN AND MEN 26-64 YEARS
+
+### Column 1 and 2
+
+|                  |       **Women**       |                  |          Men          |                  |
+|:----------------:|:---------------------:|:----------------:|:---------------------:|------------------|
+|   **Variable**   |        ***B***        |     ***SE***     |        ***B***        | ***SE***         |
+|       INT        |   `r c1.INT`\*\*\*    |   `r se1.INT`    |   `r c2.INT`\*\*\*    | `r se2.INT`      |
+|       Age        |   `r c1.AGE`\*\*\*    |   `r se1.AGE`    |   `r c2.AGE`\*\*\*    | `r se2.AGE`      |
+|       AGE²       |   `r c1.AGE2`\*\*\*   |   `r se1.AGE2`   |   `r c2.AGE2`\*\*\*   | `r se2.AGE2`     |
+|      AGE^3^      |   `r c1.AGE3`\*\*\*   |   `r se1.AGE3`   |    `r c2.AGE3`\*\*    | `r se2.AGE3`     |
+|     Married      | `r c1.Married`\*\*\*  | `r se1.Married`  | `r c2.Married`\*\*\*  | `r se2.Married`  |
+|       Grad       |   `r c1.Grad`\*\*\*   |   `r se1.Grad`   |   `r c2.Grad`\*\*\*   | `r se2.Grad`     |
+|        BA        |    `r c1.BA`\*\*\*    |    `r se1.BA`    |    `r c2.BA`\*\*\*    | `r se2.BA`       |
+|       \<BA       |  `r c1.lessBA`\*\*\*  |  `r se1.lessBA`  |  `r c2.lessBA`\*\*\*  | `r se2.lessBA`   |
+|        HS        |    `r c1.HS`\*\*\*    |    `r se1.HS`    |    `r c2.HS`\*\*\*    | `r se2.HS`       |
+|     Military     | `r c1.Military`\*\*\* | `r se1.Military` | `r c2.Military`\*\*\* | `r se2.Military` |
+|      **R²**      |   `r c1.r.squared`    |                  |   `r c2.r.squared`    |                  |
+| **Observations** |    `r count.col.1`    |                  |    `r count.col.2`    |                  |
+
+### Column 3 and 4
+
+|                  |                      |                  |                       |                  |
+|:----------------:|:--------------------:|:----------------:|:---------------------:|------------------|
+|                  |     **Women^a^**     |                  |      **Men^a^**       |                  |
+|  ***Variable***  |       ***B***        |     ***SE***     |        ***B***        | ***SE***         |
+|       INT        |   `r c3.INT`\*\*\*   |   `r se3.INT`    |   `r c4.INT`\*\*\*    | `r se4.INT`      |
+|       AGE        |   `r c3.AGE`\*\*\*   |   `r se3.AGE`    |   `r c4.AGE`\*\*\*    | `r se4.AGE`      |
+|       AGE²       |  `r c3.AGE2`\*\*\*   |   `r se3.AGE2`   |   `r c4.AGE2`\*\*\*   | `r se4.AGE2`     |
+|      AGE^3^      |  `r c3.AGE3`\*\*\*   |   `r se3.AGE3`   |   `r c4.AGE3`\*\*\*   | `r se4.AGE3`     |
+|     Married      | `r c3.Married`\*\*\* | `r se3.Married`  | `r c4.Married`\*\*\*  | `r se4.Married`  |
+|       Grad       |  `r c3.Grad`\*\*\*   |   `r se3.Grad`   |   `r c4.Grad`\*\*\*   | `r se4.Grad`     |
+|        BA        |   `r c3.BA`\*\*\*    |    `r se3.BA`    |    `r c4.BA`\*\*\*    | `r se4.BA`       |
+|       \<BA       | `r c3.lessBA`\*\*\*  |  `r se3.lessBA`  |  `r c4.lessBA`\*\*\*  | `r se4.lessBA`   |
+|        HS        |   `r c3.HS`\*\*\*    |    `r se3.HS`    |    `r c4.HS`\*\*\*    | `r se4.HS`       |
+|     Military     | `r c3.Military`\*\*  | `r se3.Military` | `r c4.Military`\*\*\* | `r se4.Military` |
+|      **R²**      |   `r c3.r.squared`   |                  |   `r c4.r.squared`    |                  |
+| **Observations** |   `r count.col.3`    |                  |    `r count.col.4`    |                  |
+
+# TABLE 3: Code
+
+<table>
+<tbody>
+<tr class="odd">
+<td><p>I used the IPUMS code book from my extracted dataset and searched for the following keywords:</p>
+<ul>
+<li><p>Manager</p></li>
+<li><p>Professional</p></li>
+<li><p>Sales</p></li>
+<li><p>Farm</p></li>
+<li><p>Construction</p></li>
+<li><p>Repair</p></li>
+<li><p>Production</p></li>
+<li><p>Transport</p></li>
+<li><p>Service</p></li>
+</ul>
+<p>Note: There were some overlaps and the author did not specify what the conditions were for the occupations, as such there might be variation with the coefficients.</p></td>
+</tr>
+</tbody>
+</table>
+
+### 3.1 Dummy: Managerial
+
+```{r}
+# dummy variable 'Managerial' (0 = not present, 1 = present)
+adj.data$Managerial <- ifelse(adj.data$OCC2010 %in% c(10:430, 500, 710, 730), 1, 0)
+```
+
+### 3.2 Dummy: Professional
+
+```{r}
+# Create dummy variable 'Professional' (0 = not present, 1 = present)
+adj.data$Professional <- ifelse(adj.data$OCC2010 %in% c(500:730, 800:950, 
+                                                       1000:1240, 1300:1540, 
+                                                       1600:1980, 2100:2150, 
+                                                       2200:2550, 2600:2920, 
+                                                       3000:3540, 1980), 1, 0)
+```
+
+### 3.2 Dummy: Sales
+
+```{r}
+# dummy variable 'Sales' (0 = not present, 1 = present)
+adj.data$Sales <- ifelse(adj.data$OCC2010 %in% c(4700:4965, 9130), 1, 0)
+```
+
+### 3.3 Dummy: Farming
+
+```{r}
+# dummy variable 'Farming' (0 = not present, 1 = present)
+adj.data$Farming <- ifelse(adj.data$OCC2010 %in% c(6005:6130, 205, 510, 530), 1, 0)
+```
+
+### 3.4 Dummy: Construction
+
+```{r}
+# dummy variable 'Construction' (0 = not present, 1 = present)
+adj.data$Construction <- ifelse(adj.data$OCC2010 %in% c(6200:6765), 1, 0)
+```
+
+### 3.5 Dummy: Repair
+
+```{r}
+# dummy variable 'Repair' (0 = not present, 1 = present)
+adj.data$Repair <- ifelse(adj.data$OCC2010 %in% c(7000:7630, 6700, 8330), 1, 0)
+```
+
+### 3.6 Dummy: Production
+
+```{r}
+# dummy variable 'Production' (0 = not present, 1 = present)
+adj.data$Production <- ifelse(adj.data$OCC2010 %in% c(7700:8965, 5600, 140), 1, 0)
+```
+
+### 3.7 Dummy: Transport
+
+```{r}
+# dummy variable 'Transport' (0 = not present, 1 = present)
+adj.data$Transport <- ifelse(adj.data$OCC2010 %in% c(9000:9750, 160, 5410), 1, 0)
+```
+
+### 3.8 Dummy: Service
+
+```{r}
+# Create dummy variable 'Service' (0 = not present, 1 = present)
+adj.data$Service <- ifelse(adj.data$OCC2010 %in% c(2000:2060, 3700:3950, 
+                                                  4000:4150, 4300:4650,
+                                                  3600:3650,4200:4250,
+                                                  100, 310, 350, 420, 
+                                                  4820, 4840, 5010, 
+                                                  5240, 5540:5560,
+                                                  6800, 7140, 7200,
+                                                  7220, 7510, 7630,
+                                                  9360), 1, 0)
+```
+
+### 3.9 Column 1 and 2: Subset
+
+```{r}
+# subset for females
+f.col.1.3 <- adj.data %>%
+  filter(
+    (SEX == 2)
+  )
+
+# subset for males
+m.col.2.3 <- adj.data %>%
+  filter(
+    (SEX == 1)
+  )
+
+# remove rows where ADJINC is equal to 0, this because log(0) = undefined
+f.col.1.3 <- f.col.1.3[f.col.1.3$ADJINC != 0, ]
+m.col.2.3 <- m.col.2.3[m.col.2.3$ADJINC != 0, ]
+```
+
+### 3.10 Column 1 Regression
+
+```{r}
+# run regression for column 1 of table 3 (female)
+# lm parameters are stated in the paper
+reg1.tbl.3 <- lm(log(ADJINC) ~ INT + AGE + I (AGE^2) + I(AGE^3) + 
+              Married + Grad + BA + `<BA` + HS + 
+              Managerial + Managerial:INT +
+	            Professional + Professional:INT +
+              Sales + Sales:INT + 
+              Farming + Farming:INT +
+              Construction + Construction:INT + 
+              Repair + Repair:INT + 
+              	Production + Production:INT + 
+              Transport + Transport:INT + 
+              Service + Service:INT, data = f.col.1.3)
+
+summary(reg1.tbl.3)
+```
+
+### 3.11 Column 2 Regression
+
+```{r}
+# run regression for column 1 of table 3 (male)
+# lm parameters are stated in the paper
+reg2.tbl.3 <- lm(log(ADJINC) ~ INT + AGE + I (AGE^2) + I(AGE^3) + 
+              Married + Grad + BA + `<BA` + HS + 
+              Managerial + Managerial:INT +
+	            Professional + Professional:INT +
+              Sales + Sales:INT + 
+              Farming + Farming:INT +
+              Construction + Construction:INT + 
+              Repair + Repair:INT + 
+              	Production + Production:INT + 
+              Transport + Transport:INT + 
+              Service + Service:INT, data = m.col.2.3)
+
+summary(reg2.tbl.3)
+```
+
+#### 3.12.1 Extracting Column 1 & 2 Coefficients
+
+```{r}
+# print (B) coefficients for reg1.tbl.3
+c1.mg <- coef(reg1.tbl.3)["INT:Managerial"]
+c1.prof <- coef(reg1.tbl.3)["INT:Professional"]
+c1.sls <- coef(reg1.tbl.3)["INT:Sales"]
+c1.frm <- coef(reg1.tbl.3)["INT:Farming"]
+c1.c <- coef(reg1.tbl.3)["INT:Construction"]
+c1.rp <- coef(reg1.tbl.3)["INT:Repair"]
+c1.prd <- coef(reg1.tbl.3)["INT:Production"]
+c1.trns <- coef(reg1.tbl.3)["INT:Transport"]
+c1.srv <- coef(reg1.tbl.3)["INT:Service"]
+
+# print (B) coefficients for reg2.tbl.3
+c2.mg <- coef(reg2.tbl.3)["INT:Managerial"]
+c2.prof <- coef(reg2.tbl.3)["INT:Professional"]
+c2.sls <- coef(reg2.tbl.3)["INT:Sales"]
+c2.frm <- coef(reg2.tbl.3)["INT:Farming"]
+c2.c <- coef(reg2.tbl.3)["INT:Construction"]
+c2.rp <- coef(reg2.tbl.3)["INT:Repair"]
+c2.prd <- coef(reg2.tbl.3)["INT:Production"]
+c2.trns <- coef(reg2.tbl.3)["INT:Transport"]
+c2.srv <- coef(reg2.tbl.3)["INT:Service"]
+
+# convert coefficients to percentages and round to nearest tenth
+c1.mg_pct <- round(c1.mg * 100, 1)
+c1.prof_pct <- round(c1.prof * 100, 1)
+c1.sls_pct <- round(c1.sls * 100, 1)
+c1.frm_pct <- round(c1.frm * 100, 1)
+c1.c_pct <- round(c1.c * 100, 1)
+c1.rp_pct <- round(c1.rp * 100, 1)
+c1.prd_pct <- round(c1.prd * 100, 1)
+c1.trns_pct <- round(c1.trns * 100, 1)
+c1.srv_pct <- round(c1.srv * 100, 1)
+
+c2.mg_pct <- round(c2.mg * 100, 1)
+c2.prof_pct <- round(c2.prof * 100, 1)
+c2.sls_pct <- round(c2.sls * 100, 1)
+c2.frm_pct <- round(c2.frm * 100, 1)
+c2.c_pct <- round(c2.c * 100, 1)
+c2.rp_pct <- round(c2.rp * 100, 1)
+c2.prd_pct <- round(c2.prd * 100, 1)
+c2.trns_pct <- round(c2.trns * 100, 1)
+c2.srv_pct <- round(c2.srv * 100, 1)
+```
+
+### Table 3—International Human Capital Premium or Discount By Occupation (in percent)
+
+|                |                 |                 |
+|:--------------:|:---------------:|:---------------:|
+| **Occupation** |    **Women**    |     **Men**     |
+|   Managerial   |  `r c1.mg_pct`  |  `r c2.mg_pct`  |
+|  Professional  | `r c1.prof_pct` | `r c2.prof_pct` |
+|     Sales      | `r c1.sls_pct`  | `r c2.sls_pct`  |
+|    Farming     | `r c1.frm_pct`  | `r c2.frm_pct`  |
+|  Construction  |  `r c1.c_pct`   |  `r c2.c_pct`   |
+|     Repair     |  `r c1.rp_pct`  |  `r c2.rp_pct`  |
+|   Production   | `r c1.prd_pct`  | `r c2.prd_pct`  |
+|   Transport    | `r c1.trns_pct` | `r c2.trns_pct` |
+|    Service     | `r c1.srv_pct`  | `r c2.srv_pct`  |
+
+## Acknowledgments
+
+|                                                                                                                                                                                                                |
+|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| I owe gratitude to Ms. Jem Marie Nario, my LBOMETR professor, and Mr. Andrew Pua, my ECOMETR professor, along with his book [@econometrics], for imparting their knowledge on R functions and on Econometrics. |

@@ -1,0 +1,2378 @@
+---
+title: "THS2ECO FINAL MODEL"
+author: "Thesis:Weather Group"
+format: 
+  html:
+    toc: true
+    theme: united
+    embed-resources: true
+knitr:
+  opts_chunk: 
+    warning: false
+    message: false
+editor: visual
+link-citations: true
+---
+
+```{r}
+if (!requireNamespace("rugarch", quietly=TRUE)) install.packages("rugarch")
+if (!requireNamespace("MASS",    quietly=TRUE)) install.packages("MASS")
+install.packages("Hmisc", repos = "https://cloud.r-project.org")
+install.packages("slider")
+```
+
+```{r}
+library(rugarch)
+library(readxl)
+library(dplyr)
+library(lubridate)
+library(readr)
+library(ggplot2)
+library(tseries)
+library(car)
+library(MASS)
+library(sn)
+library(fGarch)
+library(purrr)
+library(forecast)
+library(Hmisc)
+library(psych)
+library(slider)
+```
+
+## 1.0 Datasets
+
+```{r}
+# read NAIA weather dataset
+weather <- read.csv("/Users/carlosconda/Desktop/THESIS/DATA/NAIA Daily Data.csv")
+weather[weather == -999] <- NA
+
+weather <- weather %>%
+  mutate(Date = as.Date(paste(YEAR, MONTH, DAY, sep = "-"))) %>%
+  arrange(desc(Date))
+
+# split weather
+weather_14 <- weather %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+weather_21 <- weather %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+
+# FINANCIAL
+financial <- read.csv("/Users/carlosconda/Desktop/THESIS/DATA/PHS Banks And Financial Historical Data.csv",
+                      stringsAsFactors = FALSE) %>%
+  mutate(Date = mdy(Date))
+
+financial_14 <- financial %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+financial_21 <- financial %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+
+# HOLDING
+holding <- read.csv("/Users/carlosconda/Desktop/THESIS/DATA/PHS Holding Firms Historical Data.csv",
+                    stringsAsFactors = FALSE) %>%
+  mutate(Date = mdy(Date))
+
+holding_14 <- holding %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+holding_21 <- holding %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+
+# INDUSTRIAL
+industrial <- read.csv("/Users/carlosconda/Desktop/THESIS/DATA/PHS Industrial Historical Data.csv",
+                       stringsAsFactors = FALSE) %>%
+  mutate(Date = mdy(Date))
+
+industrial_14 <- industrial %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+industrial_21 <- industrial %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+
+# MINING & OIL
+mining.oil <- read.csv("/Users/carlosconda/Desktop/THESIS/DATA/PHS Mining And Oil Historical Data.csv",
+                       stringsAsFactors = FALSE) %>%
+  mutate(Date = mdy(Date))
+
+mining_14 <- mining.oil %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+mining_21 <- mining.oil %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+
+# PROPERTIES
+properties <- read.csv("/Users/carlosconda/Desktop/THESIS/DATA/PHS Property Historical Data.csv",
+                       stringsAsFactors = FALSE) %>%
+  mutate(Date = mdy(Date))
+
+properties_14 <- properties %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+properties_21 <- properties %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+
+# SERVICE
+service <- read.csv("/Users/carlosconda/Desktop/THESIS/DATA/PHS Services Historical Data.csv",
+                    stringsAsFactors = FALSE) %>%
+  mutate(Date = mdy(Date))
+
+service_14 <- service %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+service_21 <- service %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+# combine 2014–2019 and 2021–2024 into one dataset per sector
+com_fin <- rbind(financial_14, financial_21)
+com_hol <- rbind(holding_14,   holding_21)
+com_ind <- rbind(industrial_14, industrial_21)
+com_mo  <- rbind(mining_14,    mining_21)
+com_pro <- rbind(properties_14, properties_21)
+com_ser <- rbind(service_14,    service_21)
+
+# combined weather
+com_weather <- rbind(weather_14, weather_21)
+```
+
+### 1.1 Merge Dataset
+
+```{r}
+# weather selected columns
+select_weather <- function(df) {
+  df %>% dplyr::select(Date, RAINFALL, TMPAVE)
+}
+
+weather_sel_14  <- select_weather(weather_14)
+weather_sel_21  <- select_weather(weather_21)
+weather_sel_com <- select_weather(com_weather)
+
+# clean price
+clean_price <- function(x) readr::parse_number(as.character(x))
+
+# prep function
+prep_data <- function(index_df, weather_df) {
+  index_df %>%
+    dplyr::select(Date, Ret, Price) %>%
+    mutate(Price   = clean_price(Price)) %>%
+    arrange(Date) %>%
+    mutate(log_ret = log(Price / dplyr::lag(Price))) %>%
+    left_join(weather_df, by = "Date")
+}
+
+# 2014–2019
+fin_w_14 <- prep_data(financial_14,  weather_sel_14)
+hol_w_14 <- prep_data(holding_14,    weather_sel_14)
+ind_w_14 <- prep_data(industrial_14, weather_sel_14)
+min_w_14 <- prep_data(mining_14,     weather_sel_14)
+pro_w_14 <- prep_data(properties_14, weather_sel_14)
+ser_w_14 <- prep_data(service_14,    weather_sel_14)
+
+# 2021–2024
+fin_w_21 <- prep_data(financial_21,  weather_sel_21)
+hol_w_21 <- prep_data(holding_21,    weather_sel_21)
+ind_w_21 <- prep_data(industrial_21, weather_sel_21)
+min_w_21 <- prep_data(mining_21,     weather_sel_21)
+pro_w_21 <- prep_data(properties_21, weather_sel_21)
+ser_w_21 <- prep_data(service_21,    weather_sel_21)
+
+# combined
+com_fin_w <- prep_data(com_fin,  weather_sel_com)
+com_hol_w <- prep_data(com_hol,  weather_sel_com)
+com_ind_w <- prep_data(com_ind,  weather_sel_com)
+com_mo_w  <- prep_data(com_mo,   weather_sel_com)
+com_pro_w <- prep_data(com_pro,  weather_sel_com)
+com_ser_w <- prep_data(com_ser,  weather_sel_com)
+```
+
+### 1.2 ∆ Weather (FD, LRD, QD)
+
+```{r}
+# split by dates
+weather_14 <- weather %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+weather_21 <- weather %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+financial_14  <- financial  %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+financial_21  <- financial  %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+holding_14    <- holding    %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+holding_21    <- holding    %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+industrial_14 <- industrial %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+industrial_21 <- industrial %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+mining_14     <- `mining.oil` %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+mining_21     <- `mining.oil` %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+properties_14 <- properties %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+properties_21 <- properties %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+service_14    <- service    %>% filter(Date >= ymd("2014-01-01"), Date <= ymd("2019-12-31"))
+service_21    <- service    %>% filter(Date >= ymd("2021-01-01"), Date <= ymd("2024-12-31"))
+
+# Fix ordering of each dataset (ascending chronological order)
+weather_14 <- weather_14 %>% arrange(Date)
+weather_21 <- weather_21 %>% arrange(Date)
+
+# combined sets
+com_weather <- bind_rows(weather_14, weather_21)
+com_fin <- bind_rows(financial_14,  financial_21)
+com_hol <- bind_rows(holding_14,    holding_21)
+com_ind <- bind_rows(industrial_14, industrial_21)
+com_mo  <- bind_rows(mining_14,     mining_21)
+com_pro <- bind_rows(properties_14, properties_21)
+com_ser <- bind_rows(service_14,    service_21)
+
+# clean raw weather
+clean_weather <- function(df) {
+  df %>%
+    mutate(
+      Date     = as.Date(Date),
+      RAINFALL = as.numeric(RAINFALL),
+      TMPAVE   = as.numeric(TMPAVE),
+      RAINFALL = case_when(
+        RAINFALL == -999 ~ NA_real_,
+        RAINFALL == -1   ~ 0,
+        TRUE             ~ RAINFALL
+      ),
+      TMPAVE = case_when(
+        TMPAVE == -999 ~ NA_real_,
+        TRUE           ~ TMPAVE
+      )
+    )
+}
+
+# build rolling baselines from the full continuous series
+# yma excludes t (previous 365 days only)
+# dma excludes current year (previous 5 years same day-of-year)
+build_ref_ma <- function(ref_ws) {
+  ref <- clean_weather(ref_ws) %>%
+    arrange(Date) %>%
+    # yma: lag so it excludes today's observation
+    mutate(
+      rain_yma_mean = slide_dbl(lag(RAINFALL), ~mean(.x, na.rm = TRUE),
+                                .before = 364, .complete = TRUE),
+      tmp_yma_mean  = slide_dbl(lag(TMPAVE),   ~mean(.x, na.rm = TRUE),
+                                .before = 364, .complete = TRUE)
+    ) %>%
+    mutate(year = year(Date), doy = yday(Date)) %>%
+    group_by(doy) %>%
+    arrange(year, .by_group = TRUE) %>%
+    # dma: lag so current year is excluded
+    mutate(
+      rain_dma_mean = slide_dbl(lag(RAINFALL), ~mean(.x, na.rm = TRUE),
+                                .before = 5, .complete = TRUE),
+      tmp_dma_mean  = slide_dbl(lag(TMPAVE),   ~mean(.x, na.rm = TRUE),
+                                .before = 5, .complete = TRUE)
+    ) %>%
+    ungroup() %>%
+    dplyr::select(Date, rain_yma_mean, tmp_yma_mean, rain_dma_mean, tmp_dma_mean)
+
+  ref
+}
+
+ref_ma <- build_ref_ma(com_weather)
+
+# fd only transform
+transform_weather_fd_only <- function(ws) {
+  clean_weather(ws) %>%
+    arrange(Date) %>%
+    mutate(
+      RAINFALL_fd = RAINFALL - lag(RAINFALL),
+      TMPAVE_fd   = TMPAVE   - lag(TMPAVE)
+    ) %>%
+    dplyr::select(
+      Date,
+      RAINFALL, TMPAVE,
+      RAINFALL_fd, TMPAVE_fd
+    )
+}
+
+# full transform with baseline and rolling refs
+transform_weather_baseline <- function(ws, baseline_ws, ref_ma_tbl) {
+  baseline_clean <- clean_weather(baseline_ws) %>%
+    filter(Date >= ymd("2014-01-01"), Date <= ymd("2021-12-31"))
+
+  baseline_means <- baseline_clean %>%
+    summarise(
+      base_rain_mean = mean(RAINFALL, na.rm = TRUE),
+      base_tmp_mean  = mean(TMPAVE,   na.rm = TRUE)
+    )
+
+  baseline_quarter_means <- baseline_clean %>%
+    mutate(Quarter_num = quarter(Date)) %>%
+    group_by(Quarter_num) %>%
+    summarise(
+      base_rain_q_mean = mean(RAINFALL, na.rm = TRUE),
+      base_tmp_q_mean  = mean(TMPAVE,   na.rm = TRUE),
+      .groups = "drop"
+    )
+
+  ws_clean <- clean_weather(ws) %>%
+    arrange(Date) %>%
+    left_join(ref_ma_tbl, by = "Date") %>%
+    mutate(
+      RAINFALL_fd = RAINFALL - lag(RAINFALL),
+      TMPAVE_fd   = TMPAVE   - lag(TMPAVE)
+    ) %>%
+    mutate(
+      RAINFALL_lrd = RAINFALL - baseline_means$base_rain_mean,
+      TMPAVE_lrd   = TMPAVE   - baseline_means$base_tmp_mean
+    ) %>%
+    mutate(Quarter_num = quarter(Date)) %>%
+    left_join(baseline_quarter_means, by = "Quarter_num") %>%
+    mutate(
+      RAINFALL_qrd = RAINFALL - base_rain_q_mean,
+      TMPAVE_qrd   = TMPAVE   - base_tmp_q_mean
+    ) %>%
+    mutate(
+      RAINFALL_yma = RAINFALL - rain_yma_mean,
+      TMPAVE_yma   = TMPAVE   - tmp_yma_mean,
+      RAINFALL_dma = RAINFALL - rain_dma_mean,
+      TMPAVE_dma   = TMPAVE   - tmp_dma_mean
+    )
+
+  ws_clean %>%
+    dplyr::select(
+      Date,
+      RAINFALL, TMPAVE,
+      RAINFALL_fd, TMPAVE_fd,
+      RAINFALL_lrd, TMPAVE_lrd,
+      RAINFALL_qrd, TMPAVE_qrd,
+      RAINFALL_yma, TMPAVE_yma,
+      RAINFALL_dma, TMPAVE_dma
+    )
+}
+
+# apply baseline and rolling refs
+weather_sel_14  <- transform_weather_fd_only(weather_14)
+weather_sel_21  <- transform_weather_baseline(weather_21, com_weather, ref_ma)
+weather_sel_com <- transform_weather_baseline(com_weather, com_weather, ref_ma)
+
+# prep and join
+clean_price <- function(x) readr::parse_number(as.character(x))
+
+prep_data <- function(index_df, weather_df) {
+  index_df %>%
+    dplyr::select(Date, Ret, Price, log_ret) %>%
+    mutate(
+      Date  = as.Date(Date),
+      Price = clean_price(Price)
+    ) %>%
+    arrange(Date) %>%
+    left_join(weather_df, by = "Date") %>%
+    arrange(Date) %>%
+    mutate(
+      Quarter = factor(quarter(Date)),
+      Quarter = relevel(Quarter, ref = "4")
+    )
+}
+
+# build outputs for 2014-2019
+fin_wc_14 <- prep_data(financial_14,  weather_sel_14)
+hol_wc_14 <- prep_data(holding_14,    weather_sel_14)
+ind_wc_14 <- prep_data(industrial_14, weather_sel_14)
+min_wc_14 <- prep_data(mining_14,     weather_sel_14)
+pro_wc_14 <- prep_data(properties_14, weather_sel_14)
+ser_wc_14 <- prep_data(service_14,    weather_sel_14)
+
+# build outputs for 2021-2024
+fin_wc_21 <- prep_data(financial_21,  weather_sel_21)
+hol_wc_21 <- prep_data(holding_21,    weather_sel_21)
+ind_wc_21 <- prep_data(industrial_21, weather_sel_21)
+min_wc_21 <- prep_data(mining_21,     weather_sel_21)
+pro_wc_21 <- prep_data(properties_21, weather_sel_21)
+ser_wc_21 <- prep_data(service_21,    weather_sel_21)
+
+# build outputs for combined
+com_fin_wc <- prep_data(com_fin,  weather_sel_com)
+com_hol_wc <- prep_data(com_hol,  weather_sel_com)
+com_ind_wc <- prep_data(com_ind,  weather_sel_com)
+com_mo_wc  <- prep_data(com_mo,   weather_sel_com)
+com_pro_wc <- prep_data(com_pro,  weather_sel_com)
+com_ser_wc <- prep_data(com_ser,  weather_sel_com)
+
+```
+
+```{r}
+# select only the columns of interest
+describe(weather_sel_21[, c("RAINFALL_lrd", "TMPAVE_lrd",
+                       "RAINFALL_qrd", "TMPAVE_qrd")])
+```
+
+## 2.0 Returns & Weather & Over Time
+
+### 2.1 Index Price
+
+```{r}
+# helpers
+clean_price <- function(x) readr::parse_number(as.character(x))
+fix_df <- function(df) {
+  df %>% 
+    mutate(
+      Date  = as.Date(Date),
+      Price = clean_price(Price)
+    ) %>%
+    arrange(Date)
+}
+
+plot_one <- function(df, title_txt, y_txt, col) {
+  ggplot(fix_df(df), aes(x = Date, y = Price)) +
+    geom_line(color = col) +
+    labs(title = title_txt, x = "Date", y = y_txt) +
+    theme_minimal()
+}
+
+# plots
+print(plot_one(financial,   "Financial Sector Prices Over Time", "Price (Financial)",   "steelblue"))
+print(plot_one(holding,     "Holding Firms Prices Over Time",    "Price (Holding)",     "forestgreen"))
+print(plot_one(industrial,  "Industrial Sector Prices Over Time","Price (Industrial)",  "darkorange"))
+print(plot_one(`mining.oil`,"Mining & Oil Sector Prices Over Time","Price (Mining & Oil)","purple"))
+print(plot_one(properties,  "Property Sector Prices Over Time",  "Price (Property)",    "darkred"))
+print(plot_one(service,     "Service Sector Prices Over Time",   "Price (Service)",     "goldenrod"))
+```
+
+### 2.2 Daily Returns
+
+```{r}
+# ensure date is date and log_ret is numeric (from excel)
+coerce_returns <- function(df) {
+  df %>%
+    dplyr::mutate(
+      Date    = as.Date(Date),
+      log_ret = readr::parse_number(as.character(log_ret))
+    )
+}
+
+# coerce
+financial   <- coerce_returns(financial)
+holding     <- coerce_returns(holding)
+industrial  <- coerce_returns(industrial)
+`mining.oil`<- coerce_returns(`mining.oil`)
+properties  <- coerce_returns(properties)
+service     <- coerce_returns(service)
+
+# plot
+plot_returns <- function(df, title) {
+  ggplot(df %>% dplyr::filter(is.finite(log_ret)),
+         aes(x = Date, y = log_ret * 100)) +
+    geom_line(color = "black") +
+    labs(title = title, x = "Date", y = "Daily Log Returns (%)") +
+    theme_minimal()
+}
+
+# generate and print all six
+plots <- list(
+  Financial     = plot_returns(financial,   "Financial Sector Daily Returns Over Time"),
+  Holding       = plot_returns(holding,     "Holding Firms Daily Returns Over Time"),
+  Industrial    = plot_returns(industrial,  "Industrial Sector Daily Returns Over Time"),
+  `Mining & Oil`= plot_returns(`mining.oil`,"Mining & Oil Sector Daily Returns Over Time"),
+  Property      = plot_returns(properties,  "Property Sector Daily Returns Over Time"),
+  Services      = plot_returns(service,     "Service Sector Daily Returns Over Time")
+)
+
+purrr::walk(plots, print)
+```
+
+### 2.3 Weather
+
+```{r}
+# Mean Temperature
+plot.Temp.Avg <- ggplot(weather, aes(x = Date, y = TMPAVE)) +
+  geom_line(color = "steelblue") +
+  labs(
+    title = "Daily Mean Temperature Over Time",
+    x     = "Date",
+    y     = "Celcius"
+  ) +
+  theme_minimal()
+print(plot.Temp.Avg)
+
+# Rainfall
+plot.Rf.Med <- ggplot(weather, aes(x = Date, y = RAINFALL)) +
+  geom_line(color = "darkgreen") +
+  labs(
+    title = "Daily Rainfall Over Time",
+    x     = "Date",
+    y     = "mm"
+  ) +
+  theme_minimal()
+print(plot.Rf.Med)
+```
+
+### 2.4 FD
+
+```{r}
+# Mean Temperature
+plot.Temp.Avg.fd <- ggplot(weather_sel_21, aes(x = Date, y = TMPAVE_fd)) +
+  geom_line(color = "steelblue") +
+  labs(
+    title = "Temperature(FD) Shock",
+    x     = "Date",
+    y     = "Celcius"
+  ) +
+  theme_minimal()
+print(plot.Temp.Avg.fd)
+
+# Rainfall
+plot.Rf.Med.fd <- ggplot(weather_sel_21, aes(x = Date, y = RAINFALL_fd)) +
+  geom_line(color = "darkgreen") +
+  labs(
+    title = "Rainfall(FD) Shock",
+    x     = "Date",
+    y     = "mm"
+  ) +
+  theme_minimal()
+print(plot.Rf.Med.fd)
+```
+
+### 2.5 LRD
+
+```{r}
+# Mean Temperature
+plot.Temp.Avg.lrd <- ggplot(weather_sel_21, aes(x = Date, y = TMPAVE_lrd)) +
+  geom_line(color = "steelblue") +
+  labs(
+    title = "Temperature(LRD) Shock",
+    x     = "Date",
+    y     = "Celcius"
+  ) +
+  theme_minimal()
+print(plot.Temp.Avg.lrd)
+
+# Rainfall
+plot.Rf.Med.lrd <- ggplot(weather_sel_21, aes(x = Date, y = RAINFALL_lrd)) +
+  geom_line(color = "darkgreen") +
+  labs(
+    title = "Rainfall(LRD) Shock",
+    x     = "Date",
+    y     = "mm"
+  ) +
+  theme_minimal()
+print(plot.Rf.Med.lrd)
+```
+
+### 2.6 QRD
+
+```{r}
+# Mean Temperature
+plot.Temp.Avg.qrd <- ggplot(weather_sel_21, aes(x = Date, y = TMPAVE_qrd)) +
+  geom_line(color = "steelblue") +
+  labs(
+    title = "Temperature(QRD) Shock",
+    x     = "Date",
+    y     = "Celcius"
+  ) +
+  theme_minimal()
+print(plot.Temp.Avg.qrd)
+
+# Rainfall
+plot.Rf.Med.qrd <- ggplot(weather_sel_21, aes(x = Date, y = RAINFALL_qrd)) +
+  geom_line(color = "darkgreen") +
+  labs(
+    title = "Rainfall(QRD) Shock",
+    x     = "Date",
+    y     = "mm"
+  ) +
+  theme_minimal()
+print(plot.Rf.Med.qrd)
+```
+
+### 2.7 YMA
+
+```{r}
+# Mean Temperature
+plot.Temp.Avg.yma <- ggplot(weather_sel_21, aes(x = Date, y = TMPAVE_yma)) +
+  geom_line(color = "steelblue") +
+  labs(
+    title = "Temperature(YMA) Shock",
+    x     = "Date",
+    y     = "Celcius"
+  ) +
+  theme_minimal()
+print(plot.Temp.Avg.yma)
+
+# Rainfall
+plot.Rf.Med.yma <- ggplot(weather_sel_21, aes(x = Date, y = RAINFALL_yma)) +
+  geom_line(color = "darkgreen") +
+  labs(
+    title = "Rainfall(YMA) Shock",
+    x     = "Date",
+    y     = "mm"
+  ) +
+  theme_minimal()
+print(plot.Rf.Med.yma)
+```
+
+### 2.8 DMA
+
+```{r}
+# Mean Temperature
+plot.Temp.Avg.dma <- ggplot(weather_sel_21, aes(x = Date, y = TMPAVE_dma)) +
+  geom_line(color = "steelblue") +
+  labs(
+    title = "Temperature(DMA) Shock",
+    x     = "Date",
+    y     = "Celcius"
+  ) +
+  theme_minimal()
+print(plot.Temp.Avg.dma)
+
+# Rainfall
+plot.Rf.Med.dma <- ggplot(weather_sel_21, aes(x = Date, y = RAINFALL_dma)) +
+  geom_line(color = "darkgreen") +
+  labs(
+    title = "Rainfall(DMA) Shock",
+    x     = "Date",
+    y     = "mm"
+  ) +
+  theme_minimal()
+print(plot.Rf.Med.dma)
+```
+
+## 3.0 Test Statistics
+
+### 3.1 ADF Test - Returns
+
+```{r}
+# Financial sector
+adf_financial_14 <- adf.test(na.omit(fin_w_14$log_ret), alternative = "stationary")
+print(adf_financial_14)
+
+adf_financial_21 <- adf.test(na.omit(fin_w_21$log_ret), alternative = "stationary")
+print(adf_financial_21)
+
+# Holding sector
+adf_holding_14 <- adf.test(na.omit(hol_w_14$log_ret), alternative = "stationary")
+print(adf_holding_14)
+
+adf_holding_21 <- adf.test(na.omit(hol_w_21$log_ret), alternative = "stationary")
+print(adf_holding_21)
+
+# Industrial sector
+adf_industrial_14 <- adf.test(na.omit(ind_w_14$log_ret), alternative = "stationary")
+print(adf_industrial_14)
+
+adf_industrial_21 <- adf.test(na.omit(ind_w_21$log_ret), alternative = "stationary")
+print(adf_industrial_21)
+
+# Mining & Oil sector
+adf_mining_oil_14 <- adf.test(na.omit(min_w_14$log_ret), alternative = "stationary")
+print(adf_mining_oil_14)
+
+adf_mining_oil_21 <- adf.test(na.omit(min_w_21$log_ret), alternative = "stationary")
+print(adf_mining_oil_21)
+
+
+# Property sector
+adf_property_14 <- adf.test(na.omit(pro_w_14$log_ret), alternative = "stationary")
+print(adf_property_14)
+
+adf_property_21 <- adf.test(na.omit(pro_w_21$log_ret), alternative = "stationary")
+print(adf_property_21)
+
+# Service sector
+adf_service_14 <- adf.test(na.omit(ser_w_14$log_ret), alternative = "stationary")
+print(adf_service_14)
+
+adf_service_21 <- adf.test(na.omit(ser_w_21$log_ret), alternative = "stationary")
+print(adf_service_21)
+```
+
+### 3.2 ADF Test - ∆ Weather
+
+```{r}
+# ADF tests for % change weather variables (using fin_w as base)
+base1 <- fin_wc_14
+base2 <- fin_wc_21
+
+# non-transformed
+adf_temp_avg_14 <- adf.test(na.omit(base1$TMPAVE),     alternative = "stationary")
+adf_rf_14       <- adf.test(na.omit(base1$RAINFALL),   alternative = "stationary")
+
+adf_temp_avg_21 <- adf.test(na.omit(base2$TMPAVE),     alternative = "stationary")
+adf_rf_21      <- adf.test(na.omit(base2$RAINFALL),   alternative = "stationary")
+
+# first difference
+adf_temp_fd_14 <- adf.test(na.omit(base1$TMPAVE_fd),     alternative = "stationary")
+adf_rf_fd_14   <- adf.test(na.omit(base1$RAINFALL_fd),   alternative = "stationary")
+
+adf_temp_fd_21 <- adf.test(na.omit(base2$TMPAVE_fd),     alternative = "stationary")
+adf_rf_fd_21   <- adf.test(na.omit(base2$RAINFALL_fd),   alternative = "stationary")
+
+# long-run difference
+adf_temp_lrd_21 <- adf.test(na.omit(base2$TMPAVE_lrd),     alternative = "stationary")
+adf_rf_lrd_21   <- adf.test(na.omit(base2$RAINFALL_lrd),   alternative = "stationary")
+
+# quarertly difference
+adf_temp_qrd_21 <- adf.test(na.omit(base2$TMPAVE_qrd),     alternative = "stationary")
+adf_rf_qrd_21   <- adf.test(na.omit(base2$RAINFALL_qrd),   alternative = "stationary")
+
+# yearly-ma difference
+adf_temp_yma_21 <- adf.test(na.omit(base2$TMPAVE_yma),     alternative = "stationary")
+adf_rf_yma_21   <- adf.test(na.omit(base2$RAINFALL_yma),   alternative = "stationary")
+
+# day-of-year-ma difference
+adf_temp_dma_21 <- adf.test(na.omit(base2$TMPAVE_dma),     alternative = "stationary")
+adf_rf_dma_21   <- adf.test(na.omit(base2$RAINFALL_dma),   alternative = "stationary")
+
+# print results
+print(adf_temp_avg_14)
+print(adf_rf_14)
+print(adf_temp_avg_21)
+print(adf_rf_21)
+
+print(adf_temp_fd_14)
+print(adf_rf_fd_14)
+print(adf_temp_fd_21)
+print(adf_rf_fd_21)
+
+print(adf_temp_lrd_21)
+print(adf_rf_lrd_21)
+
+print(adf_temp_qrd_21)
+print(adf_rf_qrd_21)
+
+print(adf_temp_yma_21)
+print(adf_rf_yma_21)
+
+print(adf_temp_dma_21)
+print(adf_rf_dma_21)
+```
+
+### 3.5 QQ Plot – (SSTD)
+
+```{r}
+# drop NA/Inf
+clean_series <- function(x) {
+  x <- as.numeric(x)          # convert to numeric
+  x[is.finite(x)]             # remove NA/Inf
+}
+
+# Skewed-t QQ with 99% pointwise bands (warnings suppressed; failures reported)
+qqplot_sstd_safe <- function(x, title = "Skewed-t QQ (standardized)") {
+  x  <- clean_series(x)
+  z  <- as.numeric(scale(x))
+  n  <- length(z)
+  if (n < 10) { message("↷ Too few points for ", title); return(invisible()) }
+
+  # fit skewed-t on standardized data (mean=0, sd=1)
+  fit <- tryCatch(
+    suppressWarnings(
+      fitdistr(z,
+        densfun = function(y, nu, xi) dsstd(y, mean = 0, sd = 1, nu = nu, xi = xi),
+        start   = list(nu = 6, xi = 1)
+      )
+    ),
+    error = function(e) NULL
+  )
+  if (is.null(fit)) { message("↷ Fit failed for ", title); return(invisible()) }
+
+  nu_hat <- unname(fit$estimate["nu"])
+  xi_hat <- unname(fit$estimate["xi"])
+
+  # simple parameter sanity check
+  if (!is.finite(nu_hat) || nu_hat <= 2 || !is.finite(xi_hat) || xi_hat <= 0) {
+    message(sprintf("↷ Suspicious params (nu=%.3f, xi=%.3f) for %s", nu_hat, xi_hat, title))
+  }
+
+  # plotting positions + 99% probability bands
+  p    <- (seq_len(n) - 0.5) / n
+  z995 <- qnorm(0.995)
+  se_p <- sqrt(p * (1 - p) / n)
+  p_lo <- pmax(p - z995 * se_p, .Machine$double.eps)
+  p_hi <- pmin(p + z995 * se_p, 1 - .Machine$double.eps)
+
+  # theoretical quantiles (suppress harmless NaN warnings)
+  q_theo   <- suppressWarnings(qsstd(p,    mean = 0, sd = 1, nu = nu_hat, xi = xi_hat))
+  q_theo_L <- suppressWarnings(qsstd(p_lo, mean = 0, sd = 1, nu = nu_hat, xi = xi_hat))
+  q_theo_U <- suppressWarnings(qsstd(p_hi, mean = 0, sd = 1, nu = nu_hat, xi = xi_hat))
+
+  # sample quantiles
+  y <- sort(z)
+
+  # plot
+  plot(q_theo, y,
+       main = title,
+       xlab = "Theoretical quantiles (skewed-t, standardized)",
+       ylab = "Sample quantiles (standardized)",
+       pch = 16, cex = 0.6)
+  abline(0, 1, col = "red", lwd = 1)
+  lines(q_theo, q_theo_L, col = "blue", lty = 2)
+  lines(q_theo, q_theo_U, col = "blue", lty = 2)
+}
+
+# --- Print each plot separately ---
+qqplot_sstd_safe(fin_wc_21$log_ret, title = "Financial('21-'24) — Skewed-t QQ")
+
+qqplot_sstd_safe(hol_wc_21$log_ret, title = "Holding('21-'24) — Skewed-t QQ")
+
+qqplot_sstd_safe(ind_wc_21$log_ret, title = "Industrial('21-'24) — Skewed-t QQ")
+
+qqplot_sstd_safe(min_wc_21$log_ret, title = "Mining & Oil('21-'24) — Skewed-t QQ")
+
+qqplot_sstd_safe(pro_wc_21$log_ret, title = "Property('21-'24) — Skewed-t QQ")
+
+qqplot_sstd_safe(ser_wc_21$log_ret, title = "Service('21-'24) — Skewed-t QQ")
+```
+
+## 4.0 Descriptive Statistics
+
+### 4.1 Log-Returns
+
+```{r}
+# list of sector datasets
+sector_dfs <- list(
+  Financial_2014_to_2019  = fin_wc_14,
+  Financial_2021_to_2024  = fin_wc_21,
+  Holding_2014_to_2019    = hol_wc_14,
+  Holding_2021_to_2024    = hol_wc_21,
+  Industrial_2014_to_2019 = ind_wc_14,
+  Industrial_2021_to_2024 = ind_wc_21,
+  MiningOil_2014_to_2019  = min_wc_14,
+  MiningOil_2021_to_2024  = min_wc_21,
+  Property_2014_to_2019   = pro_wc_14,
+  Property_2021_to_2024   = pro_wc_21,
+  Service_2014_to_2019    = ser_wc_14,
+  Service_2021_to_2024    = ser_wc_21
+)
+
+# loop and print manual descriptive stats
+for (nm in names(sector_dfs)) {
+  df <- sector_dfs[[nm]]
+  log_ret_num <- parse_number(as.character(df$log_ret))
+
+  log_ret_num <- log_ret_num[!is.na(log_ret_num)]  # remove NAs
+  
+  mean_val <- mean(log_ret_num)
+  sd_val   <- sd(log_ret_num)
+  min_val  <- min(log_ret_num)
+  max_val  <- max(log_ret_num)
+  n_val    <- length(log_ret_num)
+  
+  cat("\n-----------------------------\n")
+  cat("Sector:", nm, "\n")
+  cat("-----------------------------\n")
+  cat(sprintf("Mean: %.6f\n", mean_val))
+  cat(sprintf("SD:   %.6f\n", sd_val))
+  cat(sprintf("Min:  %.6f\n", min_val))
+  cat(sprintf("Max:  %.6f\n", max_val))
+  cat(sprintf("N:    %d\n", n_val))
+}
+```
+
+### 4.2 Weather
+
+```{r}
+# helper: print descriptive stats
+print_stats <- function(x, label) {
+  x <- as.numeric(x)
+  x <- x[is.finite(x)]
+  cat("\nVariable:", label, "\n")
+  cat(sprintf("Mean: %.6f\n", mean(x)))
+  cat(sprintf("SD:   %.6f\n", sd(x)))
+  cat(sprintf("Min:  %.6f\n", min(x)))
+  cat(sprintf("Max:  %.6f\n", max(x)))
+  cat(sprintf("N:    %d\n", length(x)))
+}
+
+# map periods to their sources
+periods <- list(
+  "Weather_2014_2019" = weather_sel_14,
+  "Weather_2021_2024" = weather_sel_21)
+
+
+# print Rainfall first, then Temperature
+base_vars_rain <- c("RAINFALL")
+base_vars_tmp  <- c("TMPAVE")
+
+# transformed variables: rain first, temp second
+transformed_vars_rain <- c(
+  "RAINFALL_fd", "RAINFALL_lrd", "RAINFALL_qrd",
+  "RAINFALL_yma", "RAINFALL_dma"
+)
+
+transformed_vars_tmp <- c(
+  "TMPAVE_fd", "TMPAVE_lrd", "TMPAVE_qrd",
+  "TMPAVE_yma", "TMPAVE_dma"
+)
+
+# loop through weather periods
+for (nm in names(periods)) {
+
+  wdf <- periods[[nm]]
+
+  cat("\n==================================\n")
+  cat("WEATHER Period:", nm, "\n")
+  cat("==================================\n")
+
+  # base weather (rain first)
+  for (v in base_vars_rain) {
+    if (v %in% names(wdf)) print_stats(wdf[[v]], v)
+  }
+  for (v in base_vars_tmp) {
+    if (v %in% names(wdf)) print_stats(wdf[[v]], v)
+  }
+
+  # transformed (rain first)
+  for (v in transformed_vars_rain) {
+    if (v %in% names(wdf)) print_stats(wdf[[v]], v)
+  }
+  for (v in transformed_vars_tmp) {
+    if (v %in% names(wdf)) print_stats(wdf[[v]], v)
+  }
+}
+```
+
+## 5.0 Newey-West Regression
+
+### 5.1 Financial
+
+```{r}
+# OLS: Financial Sector
+
+# Newey–West robust SE
+rse <- function(m, lag = 1, prewhite = FALSE) {
+  lmtest::coeftest(m,
+    vcov. = sandwich::NeweyWest(m, lag = lag, prewhite = prewhite)
+  )
+}
+
+# printer
+print_model <- function(m, label, width = 60, lag = 1) {
+  line <- strrep("-", width)
+  cat("\n", line, "\n", format(label, width = width, justify = "centre"),
+      "\n", line, "\n\n", sep = "")
+  print(summary(m))
+  cat("\n--- Robust SE (Newey–West, lag =", lag, ") ---\n")
+  print(rse(m, lag = lag))
+}
+
+# models
+reg_fin_fd_21 <- lm(Ret ~ RAINFALL_fd + TMPAVE_fd, data = fin_wc_21)
+reg_fin_lrd_21 <- lm(Ret ~ RAINFALL_lrd + TMPAVE_lrd, data = fin_wc_21)
+reg_fin_qrd_21 <- lm(Ret ~ RAINFALL_qrd + TMPAVE_qrd, data = fin_wc_21)
+reg_fin_yma_21 <- lm(Ret ~ RAINFALL_yma + TMPAVE_yma, data = fin_wc_21)
+reg_fin_dma_21 <- lm(Ret ~ RAINFALL_dma + TMPAVE_dma, data = fin_wc_21)
+
+# list of models
+models_fin <- list(
+  "Financial — First-Difference (2021)"        = reg_fin_fd_21,
+  "Financial — Long-Run Deviation (2021)"      = reg_fin_lrd_21,
+  "Financial — Quarterly Deviation (2021)"     = reg_fin_qrd_21,
+  "Financial — Yearly Moving-Average (2021)"   = reg_fin_yma_21,
+  "Financial — Daily Moving-Average (2021)"    = reg_fin_dma_21
+)
+
+# run all models with Newey–West SE (default lag = 1)
+for (lab in names(models_fin)) {
+  print_model(models_fin[[lab]], lab, lag = 1)
+}
+```
+
+### 5.2 Holding
+
+```{r}
+# OLS: Holding Sector
+
+# Newey–West robust SE
+rse <- function(m, lag = 1, prewhite = FALSE) {
+  lmtest::coeftest(
+    m,
+    vcov. = sandwich::NeweyWest(m, lag = lag, prewhite = prewhite)
+  )
+}
+
+# printer
+print_model <- function(m, label, width = 60, lag = 1) {
+  line <- strrep("-", width)
+  cat("\n", line, "\n", format(label, width = width, justify = "centre"),
+      "\n", line, "\n\n", sep = "")
+  print(summary(m))
+  cat("\n--- Robust SE (Newey–West, lag =", lag, ") ---\n")
+  print(rse(m, lag = lag))
+}
+
+# models
+reg_hol_fd_21 <- lm(log_ret ~ RAINFALL_fd + TMPAVE_fd, data = hol_wc_21)
+reg_hol_lrd_21 <- lm(log_ret ~ RAINFALL_lrd + TMPAVE_lrd, data = hol_wc_21)
+reg_hol_qrd_21 <- lm(log_ret ~ RAINFALL_qrd + TMPAVE_qrd, data = hol_wc_21)
+reg_hol_yma_21 <- lm(log_ret ~ RAINFALL_yma + TMPAVE_yma, data = hol_wc_21)
+reg_hol_dma_21 <- lm(log_ret ~ RAINFALL_dma + TMPAVE_dma, data = hol_wc_21)
+
+# list of models
+models_hol <- list(
+  "Holding — First-Difference (2021)"       = reg_hol_fd_21,
+  "Holding — Long-Run Deviation (2021)"     = reg_hol_lrd_21,
+  "Holding — Quarterly Deviation (2021)"    = reg_hol_qrd_21,
+  "Holding — Yearly Moving-Average (2021)"  = reg_hol_yma_21,
+  "Holding — Daily Moving-Average (2021)"   = reg_hol_dma_21
+)
+
+# run all models with Newey–West SE (default lag = 1)
+for (lab in names(models_hol)) {
+  print_model(models_hol[[lab]], lab, lag = 1)
+}
+```
+
+### 5.3 Industrial
+
+```{r}
+# OLS: Industrial Sector
+
+# Newey–West robust SE
+rse <- function(m, lag = 1, prewhite = FALSE) {
+  lmtest::coeftest(
+    m,
+    vcov. = sandwich::NeweyWest(m, lag = lag, prewhite = prewhite)
+  )
+}
+
+# printer
+print_model <- function(m, label, width = 60, lag = 1) {
+  line <- strrep("-", width)
+  cat("\n", line, "\n", format(label, width = width, justify = "centre"),
+      "\n", line, "\n\n", sep = "")
+  print(summary(m))
+  cat("\n--- Robust SE (Newey–West, lag =", lag, ") ---\n")
+  print(rse(m, lag = lag))
+}
+
+# models
+reg_ind_fd_21  <- lm(Ret ~ RAINFALL_fd + TMPAVE_fd, data = ind_wc_21)
+reg_ind_lrd_21 <- lm(Ret ~ RAINFALL_lrd + TMPAVE_lrd, data = ind_wc_21)
+reg_ind_qrd_21 <- lm(Ret ~ RAINFALL_qrd + TMPAVE_qrd, data = ind_wc_21)
+reg_ind_yma_21 <- lm(Ret ~ RAINFALL_yma + TMPAVE_yma, data = ind_wc_21)
+reg_ind_dma_21 <- lm(Ret ~ RAINFALL_dma + TMPAVE_dma, data = ind_wc_21)
+
+# list of models
+models_ind <- list(
+  "Industrial — First-Difference (2021)"       = reg_ind_fd_21,
+  "Industrial — Long-Run Deviation (2021)"     = reg_ind_lrd_21,
+  "Industrial — Quarterly Deviation (2021)"    = reg_ind_qrd_21,
+  "Industrial — Yearly Moving-Average (2021)"  = reg_ind_yma_21,
+  "Industrial — Daily Moving-Average (2021)"   = reg_ind_dma_21
+)
+
+# run all models with Newey–West SE (default lag = 1)
+for (lab in names(models_ind)) {
+  print_model(models_ind[[lab]], lab, lag = 1)
+}
+```
+
+### 5.4 Mining and Oil
+
+```{r}
+# OLS: Mining and Oil Sector
+
+# Newey–West robust SE
+rse <- function(m, lag = 1, prewhite = FALSE) {
+  lmtest::coeftest(
+    m,
+    vcov. = sandwich::NeweyWest(m, lag = lag, prewhite = prewhite)
+  )
+}
+
+# printer
+print_model <- function(m, label, width = 60, lag = 1) {
+  line <- strrep("-", width)
+  cat("\n", line, "\n", format(label, width = width, justify = "centre"),
+      "\n", line, "\n\n", sep = "")
+  print(summary(m))
+  cat("\n--- Robust SE (Newey–West, lag =", lag, ") ---\n")
+  print(rse(m, lag = lag))
+}
+
+# models
+reg_mo_fd_21  <- lm(Ret ~ RAINFALL_fd + TMPAVE_fd, data = min_wc_21)
+reg_mo_lrd_21 <- lm(Ret ~ RAINFALL_lrd + TMPAVE_lrd, data = min_wc_21)
+reg_mo_qrd_21 <- lm(Ret ~ RAINFALL_qrd + TMPAVE_qrd, data = min_wc_21)
+reg_mo_yma_21 <- lm(Ret ~ RAINFALL_yma + TMPAVE_yma, data = min_wc_21)
+reg_mo_dma_21 <- lm(Ret ~ RAINFALL_dma + TMPAVE_dma, data = min_wc_21)
+
+# list of models
+models_mo <- list(
+  "Mining and Oil — First-Difference (2021)"       = reg_mo_fd_21,
+  "Mining and Oil — Long-Run Deviation (2021)"     = reg_mo_lrd_21,
+  "Mining and Oil — Quarterly Deviation (2021)"    = reg_mo_qrd_21,
+  "Mining and Oil — Yearly Moving-Average (2021)"  = reg_mo_yma_21,
+  "Mining and Oil — Daily Moving-Average (2021)"   = reg_mo_dma_21
+)
+
+# run all models with Newey–West SE (default lag = 1)
+for (lab in names(models_mo)) {
+  print_model(models_mo[[lab]], lab, lag = 1)
+}
+```
+
+### 5.5 Property
+
+```{r}
+# OLS: Property Sector
+
+# Newey–West robust SE
+rse <- function(m, lag = 1, prewhite = FALSE) {
+  lmtest::coeftest(
+    m,
+    vcov. = sandwich::NeweyWest(m, lag = lag, prewhite = prewhite)
+  )
+}
+
+# printer
+print_model <- function(m, label, width = 60, lag = 1) {
+  line <- strrep("-", width)
+  cat("\n", line, "\n", format(label, width = width, justify = "centre"),
+      "\n", line, "\n\n", sep = "")
+  print(summary(m))
+  cat("\n--- Robust SE (Newey–West, lag =", lag, ") ---\n")
+  print(rse(m, lag = lag))
+}
+
+# models
+reg_pro_fd_21  <- lm(Ret ~ RAINFALL_fd + TMPAVE_fd, data = pro_wc_21)
+reg_pro_lrd_21 <- lm(Ret ~ RAINFALL_lrd + TMPAVE_lrd, data = pro_wc_21)
+reg_pro_qrd_21 <- lm(Ret ~ RAINFALL_qrd + TMPAVE_qrd, data = pro_wc_21)
+reg_pro_yma_21 <- lm(Ret ~ RAINFALL_yma + TMPAVE_yma, data = pro_wc_21)
+reg_pro_dma_21 <- lm(Ret ~ RAINFALL_dma + TMPAVE_dma, data = pro_wc_21)
+
+# list of models
+models_pro <- list(
+  "Property — First-Difference (2021)"       = reg_pro_fd_21,
+  "Property — Long-Run Deviation (2021)"     = reg_pro_lrd_21,
+  "Property — Quarterly Deviation (2021)"    = reg_pro_qrd_21,
+  "Property — Yearly Moving-Average (2021)"  = reg_pro_yma_21,
+  "Property — Daily Moving-Average (2021)"   = reg_pro_dma_21
+)
+
+# run all models with Newey–West SE (default lag = 1)
+for (lab in names(models_pro)) {
+  print_model(models_pro[[lab]], lab, lag = 1)
+}
+```
+
+### 5.6 Service
+
+```{r}
+# OLS: Service Sector
+
+# Newey–West robust SE
+rse <- function(m, lag = 1, prewhite = FALSE) {
+  lmtest::coeftest(
+    m,
+    vcov. = sandwich::NeweyWest(m, lag = lag, prewhite = prewhite)
+  )
+}
+
+# printer
+print_model <- function(m, label, width = 60, lag = 1) {
+  line <- strrep("-", width)
+  cat("\n", line, "\n", format(label, width = width, justify = "centre"),
+      "\n", line, "\n\n", sep = "")
+  print(summary(m))
+  cat("\n--- Robust SE (Newey–West, lag =", lag, ") ---\n")
+  print(rse(m, lag = lag))
+}
+
+# models
+reg_ser_fd_21  <- lm(Ret ~ RAINFALL_fd + TMPAVE_fd, data = ser_wc_21)
+reg_ser_lrd_21 <- lm(Ret ~ RAINFALL_lrd + TMPAVE_lrd, data = ser_wc_21)
+reg_ser_qrd_21 <- lm(Ret ~ RAINFALL_qrd + TMPAVE_qrd, data = ser_wc_21)
+reg_ser_yma_21 <- lm(Ret ~ RAINFALL_yma + TMPAVE_yma, data = ser_wc_21)
+reg_ser_dma_21 <- lm(Ret ~ RAINFALL_dma + TMPAVE_dma, data = ser_wc_21)
+
+# list of models
+models_ser <- list(
+  "Service — First-Difference (2021)"       = reg_ser_fd_21,
+  "Service — Long-Run Deviation (2021)"     = reg_ser_lrd_21,
+  "Service — Quarterly Deviation (2021)"    = reg_ser_qrd_21,
+  "Service — Yearly Moving-Average (2021)"  = reg_ser_yma_21,
+  "Service — Daily Moving-Average (2021)"   = reg_ser_dma_21
+)
+
+# run all models with Newey–West SE (default lag = 1)
+for (lab in names(models_ser)) {
+  print_model(models_ser[[lab]], lab, lag = 1)
+}
+```
+
+## 6.0 Model Distribution
+
+### 6.1 STD
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "std"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+### 6.2 GED
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "ged"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+### 6.3 SSTD
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+## 7.0 ARCH-type
+
+### 7.1 GJR
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "gjrGARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+### 7.2 PARCH
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "apARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+### 7.3 GARCH
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "sGARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+### 7.4 NARCH
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "fGARCH",submodel = "APARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+### 7.5 EGARCH
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+## 8.0 EGARCH-X ('21)
+
+### 8.1 FD
+
+```{r}
+# sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# regressors
+weather_regs <- c("RAINFALL_fd", "TMPAVE_fd")
+
+# run and print
+egarch_fits_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+
+  X <- df %>%
+    dplyr::select(dplyr::any_of(weather_regs)) %>%
+    as.matrix()
+  if (!is.null(dim(X)) && ncol(X) == 0) X <- NULL
+
+  keep <- if (is.null(X)) is.finite(y) else apply(cbind(y, X), 1, function(r) all(is.finite(r)))
+  y <- y[keep]
+  if (!is.null(X)) X <- X[keep, , drop = FALSE]
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q, external.regressors = X),
+    mean.model     = list(armaOrder = p, include.mean = TRUE, external.regressors = X),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), " (FD)\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_fits_21[[nm]] <- fit
+}
+```
+
+### 8.2 LRD
+
+```{r}
+# sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# regressors
+weather_regs <- c("RAINFALL_lrd", "TMPAVE_lrd")
+
+# run and print
+egarch_fits_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+
+  X <- df %>%
+    dplyr::select(dplyr::any_of(weather_regs)) %>%
+    as.matrix()
+  if (!is.null(dim(X)) && ncol(X) == 0) X <- NULL
+
+  keep <- if (is.null(X)) is.finite(y) else apply(cbind(y, X), 1, function(r) all(is.finite(r)))
+  y <- y[keep]
+  if (!is.null(X)) X <- X[keep, , drop = FALSE]
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q, external.regressors = X),
+    mean.model     = list(armaOrder = p, include.mean = TRUE, external.regressors = X),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), " (LRD)\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_fits_21[[nm]] <- fit
+}
+```
+
+### 8.3 QRD
+
+```{r}
+# sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# regressors
+weather_regs <- c("RAINFALL_qrd", "TMPAVE_qrd")
+
+# run and print
+egarch_fits_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+
+  X <- df %>%
+    dplyr::select(dplyr::any_of(weather_regs)) %>%
+    as.matrix()
+  if (!is.null(dim(X)) && ncol(X) == 0) X <- NULL
+
+  keep <- if (is.null(X)) is.finite(y) else apply(cbind(y, X), 1, function(r) all(is.finite(r)))
+  y <- y[keep]
+  if (!is.null(X)) X <- X[keep, , drop = FALSE]
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q, external.regressors = X),
+    mean.model     = list(armaOrder = p, include.mean = TRUE, external.regressors = X),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), " (QRD)\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_fits_21[[nm]] <- fit
+}
+```
+
+### 8.4 YMA
+
+```{r}
+# sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# regressors
+weather_regs <- c("RAINFALL_yma", "TMPAVE_yma")
+
+# run and print
+egarch_fits_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+
+  X <- df %>%
+    dplyr::select(dplyr::any_of(weather_regs)) %>%
+    as.matrix()
+  if (!is.null(dim(X)) && ncol(X) == 0) X <- NULL
+
+  keep <- if (is.null(X)) is.finite(y) else apply(cbind(y, X), 1, function(r) all(is.finite(r)))
+  y <- y[keep]
+  if (!is.null(X)) X <- X[keep, , drop = FALSE]
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q, external.regressors = X),
+    mean.model     = list(armaOrder = p, include.mean = TRUE, external.regressors = X),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), " (YMA)\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_fits_21[[nm]] <- fit
+}
+```
+
+### 8.5 DMA
+
+```{r}
+# sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# regressors
+weather_regs <- c("RAINFALL_dma", "TMPAVE_dma")
+
+# run and print
+egarch_fits_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+
+  X <- df %>%
+    dplyr::select(dplyr::any_of(weather_regs)) %>%
+    as.matrix()
+  if (!is.null(dim(X)) && ncol(X) == 0) X <- NULL
+
+  keep <- if (is.null(X)) is.finite(y) else apply(cbind(y, X), 1, function(r) all(is.finite(r)))
+  y <- y[keep]
+  if (!is.null(X)) X <- X[keep, , drop = FALSE]
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q, external.regressors = X),
+    mean.model     = list(armaOrder = p, include.mean = TRUE, external.regressors = X),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), " (DMA)\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_fits_21[[nm]] <- fit
+}
+```
+
+## 9.0 News-Impact Curve
+
+### 9.1 w/o Weather vs w/ Weather
+
+```{r}
+#sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# run and print (no exogenous regressors)
+egarch_baseline_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+  y  <- y[is.finite(y)]  # ensure no missing or infinite values
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q),
+    mean.model     = list(armaOrder = p, include.mean = TRUE),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), "\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_baseline_21[[nm]] <- fit
+}
+```
+
+```{r}
+# sectors
+sector_wc_21 <- list(
+  Financial        = fin_wc_21,
+  Holding          = hol_wc_21,
+  Industrial       = ind_wc_21,
+  `Mining and Oil` = min_wc_21,
+  Property         = pro_wc_21,
+  Service          = ser_wc_21
+)
+
+# specs
+specs <- list(
+  Financial        = list(arma = c(1,1), garch = c(1,1)),
+  Holding          = list(arma = c(1,1), garch = c(1,1)),
+  Industrial       = list(arma = c(1,1), garch = c(1,1)),
+  `Mining and Oil` = list(arma = c(1,1), garch = c(1,1)),
+  Property         = list(arma = c(1,1), garch = c(1,1)),
+  Service          = list(arma = c(1,1), garch = c(1,1))
+)
+
+# regressors
+weather_regs <- c("RAINFALL_lrd", "TMPAVE_lrd")
+
+# run and print
+egarch_fits_21 <- list()
+for (nm in names(sector_wc_21)) {
+  df <- sector_wc_21[[nm]]
+  y  <- as.numeric(df$log_ret)
+
+  X <- df %>%
+    dplyr::select(dplyr::any_of(weather_regs)) %>%
+    as.matrix()
+  if (!is.null(dim(X)) && ncol(X) == 0) X <- NULL
+
+  keep <- if (is.null(X)) is.finite(y) else apply(cbind(y, X), 1, function(r) all(is.finite(r)))
+  y <- y[keep]
+  if (!is.null(X)) X <- X[keep, , drop = FALSE]
+
+  p <- specs[[nm]]$arma
+  q <- specs[[nm]]$garch
+
+  spec <- ugarchspec(
+    variance.model = list(model = "eGARCH", garchOrder = q, external.regressors = X),
+    mean.model     = list(armaOrder = p, include.mean = TRUE, external.regressors = X),
+    distribution.model = "sstd"
+  )
+
+  fit <- tryCatch(ugarchfit(spec, y, solver = "hybrid"),
+                  error = function(e) { NULL })
+
+  cat("---------------\n")
+  cat(toupper(nm), " (LRD)\n", sep = "")
+  cat("---------------\n\n")
+
+  if (is.null(fit)) {
+    cat("FAILED\n\n")
+    next
+  }
+
+  show(fit)   # prints full eGARCH results
+  cat("\n")
+  egarch_fits_21[[nm]] <- fit
+}
+```
+
+### 9.2 Financial
+
+```{r}
+# News Impact Curve for model WITH exogenous regressors
+x1 <- newsimpact(egarch_fits_21$Financial)
+
+# Plot the first NIC
+plot(
+  x1$zx, x1$zy,
+  type = "l",
+  col = "steelblue",
+  lwd = 2,
+  xlab = x1$xexpr,
+  ylab = x1$yexpr,
+  main = "News Impact Curve: Financial Sector"
+)
+
+# News Impact Curve for model WITHOUT exogenous regressors
+x2 <- newsimpact(egarch_baseline_21$Financial)
+
+# Add the second NIC to the same plot
+lines(x2$zx, x2$zy, col = "darkred", lwd = 2, lty = 2)
+
+# Add legend
+legend(
+  "topright",
+  legend = c("With Exogenous Regressors", "Without Exogenous Regressors"),
+  col = c("steelblue", "darkred"),
+  lty = c(1, 2),
+  lwd = 2,
+  bty = "n"
+)
+```
+
+### 9.3 Holding
+
+```{r}
+# News Impact Curve for model WITH exogenous regressors
+x1 <- newsimpact(egarch_fits_21$Holding)
+
+# Plot the first NIC
+plot(
+  x1$zx, x1$zy,
+  type = "l",
+  col = "steelblue",
+  lwd = 2,
+  xlab = x1$xexpr,
+  ylab = x1$yexpr,
+  main = "News Impact Curve: Holding Sector"
+)
+
+# News Impact Curve for model WITHOUT exogenous regressors
+x2 <- newsimpact(egarch_baseline_21$Holding)
+
+# Add the second NIC to the same plot
+lines(x2$zx, x2$zy, col = "darkred", lwd = 2, lty = 2)
+
+# Add legend
+legend(
+  "topright",
+  legend = c("With Exogenous Regressors", "Without Exogenous Regressors"),
+  col = c("steelblue", "darkred"),
+  lty = c(1, 2),
+  lwd = 2,
+  bty = "n"
+)
+```
+
+### 9.4 Industrial
+
+```{r}
+# News Impact Curve for model WITH exogenous regressors
+x1 <- newsimpact(egarch_fits_21$Industrial)
+
+# Plot the first NIC
+plot(
+  x1$zx, x1$zy,
+  type = "l",
+  col = "steelblue",
+  lwd = 2,
+  xlab = x1$xexpr,
+  ylab = x1$yexpr,
+  main = "News Impact Curve: Industrial Sector"
+)
+
+# News Impact Curve for model WITHOUT exogenous regressors
+x2 <- newsimpact(egarch_baseline_21$Industrial)
+
+# Add the second NIC to the same plot
+lines(x2$zx, x2$zy, col = "darkred", lwd = 2, lty = 2)
+
+# Add legend
+legend(
+  "topright",
+  legend = c("With Exogenous Regressors", "Without Exogenous Regressors"),
+  col = c("steelblue", "darkred"),
+  lty = c(1, 2),
+  lwd = 2,
+  bty = "n"
+)
+```
+
+### 9.5 Mining and Oil
+
+```{r}
+# News Impact Curve for model WITH exogenous regressors
+x1 <- newsimpact(egarch_fits_21$`Mining and Oil`)
+
+# Plot the first NIC
+plot(
+  x1$zx, x1$zy,
+  type = "l",
+  col = "steelblue",
+  lwd = 2,
+  xlab = x1$xexpr,
+  ylab = x1$yexpr,
+  main = "News Impact Curve: Mining and Oil Sector"
+)
+
+# News Impact Curve for model WITHOUT exogenous regressors
+x2 <- newsimpact(egarch_baseline_21$`Mining and Oil`)
+
+# Add the second NIC to the same plot
+lines(x2$zx, x2$zy, col = "darkred", lwd = 2, lty = 2)
+
+# Add legend
+legend(
+  "topright",
+  legend = c("With Exogenous Regressors", "Without Exogenous Regressors"),
+  col = c("steelblue", "darkred"),
+  lty = c(1, 2),
+  lwd = 2,
+  bty = "n"
+)
+```
+
+### 9.6 Property
+
+```{r}
+# News Impact Curve for model WITH exogenous regressors
+x1 <- newsimpact(egarch_fits_21$Property)
+
+# Plot the first NIC
+plot(
+  x1$zx, x1$zy,
+  type = "l",
+  col = "steelblue",
+  lwd = 2,
+  xlab = x1$xexpr,
+  ylab = x1$yexpr,
+  main = "News Impact Curve: Property Sector"
+)
+
+# News Impact Curve for model WITHOUT exogenous regressors
+x2 <- newsimpact(egarch_baseline_21$Property)
+
+# Add the second NIC to the same plot
+lines(x2$zx, x2$zy, col = "darkred", lwd = 2, lty = 2)
+
+# Add legend
+legend(
+  "topright",
+  legend = c("With Exogenous Regressors", "Without Exogenous Regressors"),
+  col = c("steelblue", "darkred"),
+  lty = c(1, 2),
+  lwd = 2,
+  bty = "n"
+)
+```
+
+### 9.7 Service
+
+```{r}
+# News Impact Curve for model WITH exogenous regressors
+x1 <- newsimpact(egarch_fits_21$Service)
+
+# Plot the first NIC
+plot(
+  x1$zx, x1$zy,
+  type = "l",
+  col = "steelblue",
+  lwd = 2,
+  xlab = x1$xexpr,
+  ylab = x1$yexpr,
+  main = "News Impact Curve: Service Sector"
+)
+
+# News Impact Curve for model WITHOUT exogenous regressors
+x2 <- newsimpact(egarch_baseline_21$Service)
+
+# Add the second NIC to the same plot
+lines(x2$zx, x2$zy, col = "darkred", lwd = 2, lty = 2)
+
+# Add legend
+legend(
+  "topright",
+  legend = c("With Exogenous Regressors", "Without Exogenous Regressors"),
+  col = c("steelblue", "darkred"),
+  lty = c(1, 2),
+  lwd = 2,
+  bty = "n"
+)
+```
+
+```{r}
+# Export High-Definition News Impact Curves (NIC)
+# for all sectors (eGARCH with vs. without exogenous regressors)
+
+library(rugarch)
+
+# Sector list
+sectors <- c("Financial", "Holding", "Industrial", "Mining and Oil", "Property", "Service")
+
+# Loop through each sector
+for (sector in sectors) {
+  
+  # Compute NICs safely
+  x1 <- tryCatch(newsimpact(egarch_fits_21[[sector]]), error = function(e) NULL)
+  x2 <- tryCatch(newsimpact(egarch_baseline_21[[sector]]), error = function(e) NULL)
+  
+  # Skip invalid or failed models
+  if (is.null(x1) || is.null(x1$zx) || is.null(x2) || is.null(x2$zx)) {
+    cat("Skipping:", sector, "- invalid or non-converged model\n")
+    next
+  }
+  
+  # Output file (HD PNG)
+  png_filename <- paste0("NIC_", gsub(" ", "_", sector), "_HD.png")
+  
+  # Open HD PNG device — high pixel dimensions and 300 DPI equivalent
+  png(
+    filename = png_filename,
+    width = 3000,        # pixels (~10 inches at 300 dpi)
+    height = 2000,       # pixels (~6.6 inches at 300 dpi)
+    res = 300            # dots per inch (sharp rendering)
+  )
+  
+  # Plot NIC (with exogenous regressors)
+  plot(
+    x1$zx, x1$zy,
+    type = "l",
+    col = "steelblue",
+    lwd = 3,
+    xlab = x1$xexpr,
+    ylab = x1$yexpr,
+    main = paste("News Impact Curve:", sector, "Sector"),
+    cex.main = 1.6,
+    cex.lab = 1.4,
+    cex.axis = 1.2
+  )
+  
+  # Overlay NIC (without exogenous regressors)
+  lines(x2$zx, x2$zy, col = "darkred", lwd = 3, lty = 2)
+  
+  # Add legend
+  legend(
+    "topright",
+    legend = c("With Exogenous Regressors", "Without Exogenous Regressors"),
+    col = c("steelblue", "darkred"),
+    lty = c(1, 2),
+    lwd = 3,
+    cex = 1.2,
+    bty = "n"
+  )
+  
+  # Save and close
+  dev.off()
+  
+  cat("✅ Exported HD plot:", png_filename, "\n")
+}
+
+cat("\nAll high-definition NIC plots exported successfully to your working directory.\n")
+```
